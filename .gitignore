@@ -59,5 +59,9 @@ crashlytics-build.properties
 Thumbs.db
 desktop.ini
 
+# ----- 编辑器/引擎的运行期状态文件（每次运行都会变，不能提交）-----
+.com-unity-codely.json
+.vsconfig
+
 # ----- 本项目自定义：临时备份目录（本地保留，不进版本库）-----
 /tmp/
