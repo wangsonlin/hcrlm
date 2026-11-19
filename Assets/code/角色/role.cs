@@ -1,12 +1,9 @@
-﻿using JetBrains.Annotations;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UIElements;
-using static UnityEditor.Experimental.GraphView.GraphView;
-using static UnityEditor.Timeline.TimelinePlaybackControls;
 //当前角色控制 wasd  j  k i
 public class role : roleator
 {
