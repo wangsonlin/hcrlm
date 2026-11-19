@@ -1,0 +1,63 @@
+# ============================================
+# Unity / 团结引擎 (Tuanjie) 项目 .gitignore
+# ============================================
+
+# ----- 引擎自动生成，绝对不能提交（体积巨大且可重建）-----
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# ----- .meta 文件必须提交（Unity 靠它维护资源引用）-----
+# 只有资源本身被忽略时，它的 .meta 才一起忽略
+!/[Aa]ssets/**/*.meta
+
+# ----- Visual Studio / Rider / VS Code 生成的工程文件 -----
+.vs/
+.idea/
+.vscode/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.DotSettings.user
+
+# ----- Unity 自动生成的 meta -----
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# ----- 崩溃日志 -----
+sysinfo.txt
+crashlytics-build.properties
+
+# ----- 打包产物 -----
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# ----- 操作系统垃圾文件 -----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- 本项目自定义：临时备份目录（本地保留，不进版本库）-----
+/tmp/
