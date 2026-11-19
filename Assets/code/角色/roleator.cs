@@ -1,0 +1,1260 @@
+    using System;
+    using System.Collections;
+    using System.Collections.Generic;
+using Unity.Mathematics;
+using Unity.VisualScripting;
+    using UnityEngine;
+    using UnityEngine.UI;
+
+public class roleator : MonoBehaviour, interfacedamagehp
+{
+    // Start is called before the first frame update
+    public int PassAllScene = 0;//游戏通关
+    public int CountUID = 20;
+    public int Scenenum = 1;//通关的场景号，默认第一关
+    public int SceneLevel = 0;//场景关卡编号
+    public Buffmanager buffmanager;
+    public static roleator activerole;//创建全局静态,方便部分物体调访问角色数据
+    public Sprite imagerolehead;//自行调整拖动   角色头像,
+    public Sprite imagerolejineng1;//技能1图片
+    public bool live = false;//代码自动获取
+    public int MaxLevel = 6;//最大等级
+    public int Level = 1;//默认等级1,最高
+    public int MaxLevelexp = 100;//等级经验上限,突破上限提升等级
+    public int Levelexp = 0;//当前经验0
+    public int Gold = 0;//金币
+    public int rolenum = 0;//自行代码设置
+
+    public float showspeedx = 1f;
+    public float showspeedy = 1f;
+    public float xSpeed = 1f;//减速停止参数，速度*stopSpeed;
+    public float attackanimtime = 0.5f; // 攻击时间（秒） 动画播放时间,0.5f攻击一次
+    public int MaxAttackcount = 4;
+    public int attackcount = 0;//攻击次数累计
+    public float MaxattackcountTime = 0.3f;//攻击次数累加时间,当角色上次攻击动画结束后,如果在0.3f内又进行了攻击,那么攻击次数叠加，播放n段攻击
+    public float NextattackcountTime = 0f;
+
+    public float xdistance = 1;//记录本次实际x位移变化
+    public float ydistance = 1;//记录本次实际y位移系数变化
+    public float HP = 100;//生命
+    public float TP = 100;//最多长时间按两秒，加速状态
+
+    public float NextRestoreTime = 1f;//目前暂时设置所有触发效果为1秒后触发
+    public bool isDashing = false;     // 是否正在进行协程（用于屏蔽玩家移动输入）
+    public Coroutine dashCoroutine;    // 记录当前正在运行的协程，方便强行打断，一般情况下会是正常的退出
+    //等级加成
+
+    /*基础数值,只考虑hp,tp,attack,defense*/
+    private const float HPLEVEL = 70f;
+    private const float TPLEVEL = 12f;
+    private const float ATTACKLEVEL = 12f;    //
+    private const float DEFPERLEVEL = 4f;
+    /*系数加成*/
+    private const float HPBONUS_LEVEL = 0.05f;   //tp → 满级 +25%
+    private const float TPBONUS_LEVEL = 0.05f;   //hp → 满级 +25%
+    private const float ATKBONUS_LEVEL = 0.08f;   //攻击 → 满级 +40%
+    private const float DEFBONUS_LEVEL = 0.03f;   //防御 → 满级 +15%
+    private const float CRIT_LEVEL = 0.02f;   //暴击 → 满级 +10%
+    private const float ASPEED_LEVEL = 0.03f;   //攻速 → 满级 +15%
+    //实际数值
+    public float ActualHP = 100f;       //当前实际生命
+    public float ActualTP = 100f;       //当前实际能量
+    public float ActualMAX_HP = 100f;       //最大生命
+    public float ActualMAX_TP = 100f;       //最大能量
+    public float ActualAttack = 30f;        //基本攻击力
+    public float ActualDefense = 10f;       //防御力
+    public float ActualArmorBreak = 0f;     //破甲,攻击时无视部分护甲值
+    public float ActualRestorehp = 0f;      //每秒恢复血量
+    public float ActualRestoretp = 0f;      //每秒恢复能量
+    public float ActualmoveSpeed = 5f;//移动速度,自行设置
+    public float ActualjumpForce = 8f;//跳跃速度,单次触发
+
+
+    //系数加成,特殊装备里才有加成
+    public float MaxhpBonus = 0f;//
+    public float MaxtpBonus = 0f;
+    public float AttackBonus = 0f;//伤害系数
+    public float DefenseBonus = 0f;//防御加成
+    public float ArmorBreakBonus = 0f;//破除百分比护甲值
+    public float RestorehpBonus = 0f;//每次恢复血量
+    public float RestoretpBonus = 0f;//每次恢复能量
+    public float MovespeedBonus = 0f;//
+
+    public float RestoretimeBonus = 0f;//触发触发时间
+    public float AttackspeedBonus = 0f;//攻速        
+    public float CD = 0f;//技能冷却
+    public float LS = 0f;//吸血
+    public float CritRateBonus = 0f;//暴击
+                                    //加成后的属性
+    public float MAX_HP = 100f;//最大生命
+    public float MAX_TP = 100f;//最大能量
+    public float Attack = 30f;//基本攻击力
+    public float Defense = 10f;//防御力
+    public float ArmorBreak = 0f;//破甲,攻击时无视部分护甲值
+    public float Restorehp = 0f;//每秒恢复血量
+    public float Restoretp = 0f;//每秒恢复能量
+    public float moveSpeed = 5f;//移动速度,自行设置
+    public float jumpForce = 8f;//跳跃速度,单次触发
+
+
+    public TP kuangTPcode;//调用能量框代码
+    public TP kuangHPcode;//血条框代码
+    public TP kuangSkillonecode;//技能1框刷新代码
+    public roleheadimage imageroleheadcode;//角色头像图片代码
+    public float SkilloneTime = 6f;//6秒技能冷却
+    public float NextRestorSkillonetime;//技能1计时器主要用于记录，使用技能后的时间剩余时间
+    public float SkilloneTP = 50f;//技能1消耗能量
+    public List<ItemUID> packge;//背包初始化，防止保存时报错
+    public int maxpackge = 10;//最大背包容量
+    public int EquipmentStatscount = 6;
+    public List<ItemUID> EquipmentStats = new List<ItemUID> { null, null, null, null, null, null, null };//装备栏<鞋,头盔，身甲，护臂,宝石,攻击装备>
+
+
+    public Animator animator;                       //动画组件
+    public Rigidbody2D rb;               // 刚体，用于物理移动和跳跃
+    public SpriteRenderer spriteRenderer;  // 用于控制图片翻转
+    public BoxCollider2D boxCollider;
+    public GameObject attackEffectPrefab; // 攻击特效预制体
+    public GameObject attackjinengPrefab;//技能1预制体
+                                         //攻击特效预制体产生的实例子
+
+    public bool leftdirection;//动画默认方向为向右
+    public bool comdirection;//缓存角色方向
+    public float h;//检测高
+    public float w;//检测宽；
+
+    public LayerMask groundLayer;          // 地面层（在Inspector中选择）
+    public LayerMask qingtiLayer;           //墙体层
+    public LayerMask friend;                //友方层
+    public LayerMask dir;                  //敌人层
+    public bool isGrounded;                //是否在地面
+    public bool wasGrounded;               //上一帧是否在地面
+    public bool isqiangti = false;                 //判断是否撞墙
+    public bool leftqiangti = false;
+    public bool rightqiangti = false;
+    public bool wasqiangti;                //判断上一帧是否撞墙
+    public bool Skillone = false;//确认Skillone是否到冷却时间
+    public bool isattack = false;//是否正在普通攻击状态
+    public bool isCastingSkill = false; // 是否正在施法状态
+    public bool comboRequested = false;//攻击是否已经记录
+
+    public void Awake()//在实例化后立即调用
+    {
+        if (activerole == null)
+        {
+            activerole = this;
+            DontDestroyOnLoad(gameObject);//设置为跨场景物体
+        }
+        else
+        {
+            Destroy(gameObject);//删除多余的物体
+        }
+        // 图片和动画移到了子物体上，必须用 GetComponentInChildren 才能找到子物体上的组件
+        animator = GetComponentInChildren<Animator>();
+        spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        rb = GetComponent<Rigidbody2D>();
+        boxCollider = GetComponent<BoxCollider2D>();
+        //确认各组件代码已经创建
+        kuangHPcode = HUDmange.hud.hpcode;
+        kuangTPcode = HUDmange.hud.tpcode;
+        kuangSkillonecode = HUDmange.hud.jineng1;
+        imageroleheadcode = HUDmange.hud.headimage;
+        //  BaseStats();//创建时立马调整基本属性，如果是使用存档,则在创建角色后设置
+        if(buffmanager==null)
+        buffmanager = new Buffmanager();
+    }
+    private void OnDestroy()
+    {
+        if (ReferenceEquals(activerole, this)) activerole = null;
+    }
+    public virtual void Start()
+    {
+        GameData.gamedata.CreatSceneLevel();
+        print("角色激活");
+        cameraRole.rolecamera.settarget(roleator.activerole.transform);
+        Actualstats();//刷新角色属性
+        newpackge();//刷新背包
+        NextRestoreTime = Time.time + 1f;
+        live = true;//存活状态
+        leftdirection = false;//初始化方向为右
+        comdirection = leftdirection;//
+        FlipCharacter(leftdirection);
+        
+        //初始化上一帧判断
+        wasGrounded = false;
+        wasqiangti = false;
+        //
+        kuangSkillonecode.setimage(imagerolejineng1);//更改技能图片
+                                                     //可在role中设置角色能量，血量，技能冷却时间等参数
+        NewUIHPTP();
+        NextRestorSkillonetime = Time.time + SkilloneTime * (1 - CD);//基于cd减去技能1的刷新
+        kuangSkillonecode.Maxtp = SkilloneTime;
+        kuangSkillonecode.setcolor(new Color(1f, 1f, 1f, 0.3f));//开始技能1默认灰色
+        imageroleheadcode.setimage(imagerolehead);//设置角色头像
+        imageroleheadcode.textcode.setname("等级:" + Level.ToString());
+
+        //在创建预制体后手动设置
+        setworry();//角色设置报错提醒
+    }
+    public void Actualstats()//获得的数值=真实数值*加成
+    {
+        MAX_HP = ActualMAX_HP * (MaxhpBonus + 1);
+        MAX_TP = ActualMAX_TP * (MaxtpBonus + 1);
+        Attack = ActualAttack * (AttackBonus + 1);
+        Defense = ActualDefense * (DefenseBonus + 1);
+        ArmorBreak = ActualArmorBreak * (ArmorBreakBonus + 1);
+        Restorehp = ActualRestorehp * (RestorehpBonus + 1);
+        Restoretp = ActualRestoretp * (RestoretpBonus + 1);
+        moveSpeed = ActualmoveSpeed * (MovespeedBonus + 1);
+
+        //刷新
+        NewUIHPTP();//刷新UI的HP和TP
+
+    }
+    public void NewUIHPTP()//刷新HP和Tp
+    {
+        kuangHPcode.Maxtp = MAX_HP;
+        kuangTPcode.Maxtp = MAX_TP;
+        kuangHPcode.addfan(HP);//刷新血条
+        kuangTPcode.addfan(TP);//刷新能量条
+    }
+    void setworry()//部分设置提醒
+    {
+        if (imagerolehead == null)
+        {
+            print("没有设置角色头像,请拖动角色头像");
+        }
+    }
+    public void addLevelexp(int num, int Level)
+    {
+        if (this.Level >= MaxLevel)//等级已经是最高不可再提升
+        {
+            Levelexp = 0;
+            return;
+        }
+        else if (this.Level - 1 > Level)
+        {
+            print("等级过高，不可再次获得经验");
+            return;
+        }
+        else if (this.Level - 1 == Level)
+        {
+            print("等级较高,获得经验减半");
+            num /= 2;//获取的经验减半
+        }
+        Levelexp += num;
+        checkexp(Level);//检查经验是否溢出
+    }
+    public void checkexp(int Level)
+    {
+        if (Levelexp >= MaxLevelexp)//当经验溢出
+        {
+            Levelexp -= MaxLevelexp;//保存剩下的经验
+            Levelimprovefan();
+            addLevelexp(0, Level);//查看剩下的经验是不是够继续升级
+        }
+        //
+    }
+    public void Levelimprovefan()//等级提升，属性提升,num提升的等级(单级提升),血量,能量,攻击力自动回满
+    {
+
+        Level++;//等级加1
+        imageroleheadcode.textcode.setname("等级:" + Level.ToString());//更新等级
+        ActualMAX_HP += HPLEVEL;
+        ActualMAX_TP += TPLEVEL;
+        ActualAttack += ATTACKLEVEL;
+        ActualDefense += DEFPERLEVEL;
+
+        MaxhpBonus += HPBONUS_LEVEL;
+        MaxtpBonus += TPBONUS_LEVEL;
+        AttackBonus += ATKBONUS_LEVEL;
+        DefenseBonus += DEFBONUS_LEVEL;
+        CritRateBonus += CRIT_LEVEL;
+        AttackspeedBonus += ASPEED_LEVEL;
+        MaxLevelexp = Mathf.RoundToInt(100f * Mathf.Pow(1.6f, Level - 1));
+        Actualstats();//获得数值转换真实数值加成
+                      //showspeedx = 1f;
+        HP = MAX_HP;
+        TP = MAX_TP;
+        NewUIHPTP();
+        // showspeedy += 1f*num;y轴保持速度不变
+
+
+    }
+    public bool saveroledata()
+    {
+        return true;
+    }
+    public void AutoRestor()//自动恢复属性，效果触发,技能刷新
+    {
+        while (Time.time >= NextRestoreTime)//触发效果,循环加成,如果系统卡顿多出n秒，也应该加n/Restoretime秒
+        {
+
+            HP += Restorehp;
+            TP += Restoretp;
+
+            if (HP > MAX_HP) HP = MAX_HP;
+            if (TP > MAX_TP) TP = MAX_TP;
+            kuangHPcode.addfan(HP);//刷新血条
+            kuangTPcode.addfan(TP);//刷新能量条
+            NextRestoreTime += 1f;
+        }
+        if (Time.time >= NextRestorSkillonetime && Skillone == false)//技能到刷新时间,且上一帧是未冷却时间
+        {
+            kuangSkillonecode.front = false;//关闭字迹显示
+            Skillone = true;
+            kuangSkillonecode.addfan(0);//技能时间刷新框，小于0会自动归零
+            kuangSkillonecode.setcolor(new Color(225f, 225f, 225f, 225f));/*将颜色设为不透明，可使用状态*/
+
+        }
+        else if (Skillone == false)
+        {
+            kuangSkillonecode.addfan(NextRestorSkillonetime - Time.time);//技能时间刷新框
+        }
+    }
+    public virtual void Update()
+    {
+        if (live == false) return;
+        check();//角色检测函数,触地检测
+                //  print("墙体="+isqiangti);
+                //    qiangtifan();
+                //   isqiangti=Physics2D.o
+        if (isGrounded != animator.GetBool("isground"))//如果当前帧与动画里的帧率不一样
+        {
+            animator.SetBool("isground", isGrounded);
+                //  print(isGrounded);
+        }
+        if(buffmanager.HasTag("DisableAction")==false)//如果是处于正常状态
+        {
+            if(buffmanager.HasTag("DisableSkill") ==false)//技能释放
+            {
+                if (Input.GetKey(KeyCode.I) && TP > 0f)
+                {
+                    TP -= Time.deltaTime / 1f * 30f;//每秒消耗30f
+                    animator.SetBool("shift", true);
+                    xSpeed = 2;
+                //  print("shift = true");
+                    kuangTPcode.addfan(TP);
+    
+                }
+                else //释放I键时调用
+                {
+                    xSpeed = 1;//速度回归正常
+                    animator.SetBool("shift", false);
+                }
+                if (Input.GetKeyDown(KeyCode.K) && usejineng1())//技能1释放
+                {
+                    print("技能1产生");
+    
+                    Skillone = false;
+                    TP -= SkilloneTP;
+                    xSpeed = 0.1f;
+                    rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y);//攻击触发减速停止 
+                    addattackjineng1();//产生技能
+                                       //  print("冷却时间缩减:"+SkilloneTime*CD);
+                    NextRestorSkillonetime = Time.time + SkilloneTime * (1 - CD);//重设技能冷却
+                                                                                 //  print("Skillone时间值:"+ (SkilloneTime * (1 - CD)));
+                    kuangSkillonecode.front = true;//打开字迹显示 
+                    kuangTPcode.addfan(TP);
+                    kuangSkillonecode.setcolor(new Color(1f, 1f, 1f, 0.3f));//技能1产生后设置为不透明状态, Color32(a,b,c,d)此时取值为0-255，color(a,b,c,d)此时取值为0-1浮点型
+                                                                            //跳转到技能释放动画
+                }
+            }
+            if(buffmanager.HasTag("DisableAttack")==false)
+            {
+                if (Input.GetKeyDown(KeyCode.J))//攻击处理
+                {
+                     if (isattack == false)//处于空闲时
+                     {
+                         if (isGrounded && rb.velocity.y < 0.5f)//如果是在地面攻击&&没有垂直速度
+                             StartAttackCombo();//立刻进入
+                         else//处于空中
+                         {
+                             SpecialenterAttack4();
+                         }
+                     }
+                     else if (comboRequested == false)
+                     {
+                         comboRequested = true;//缓存存入攻击记录
+                     }
+                
+                 }
+            }
+            
+            //  按下方向键初的角色模型转换
+            if(buffmanager.HasTag("DisableMove")==false)
+            {
+                if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.D))
+                {
+                    comboRequested = false;
+                    animator.SetBool("move", true);//设置值为真，动画器读取move值后打开移动动画
+                    if (Input.GetKeyDown(KeyCode.A) && Input.GetKey(KeyCode.D) == false)
+                    {
+                        leftdirection = true;
+                        FlipCharacter(leftdirection);
+        
+                        //  print("A");
+        
+                    }
+                    else if (Input.GetKeyDown(KeyCode.D) && Input.GetKey(KeyCode.A) == false)
+                    {
+                        // print("D");
+                        leftdirection = false;
+                        FlipCharacter(leftdirection);
+                        //if (isGrounded)
+                        //     animator.SetBool("move", true);//设置值为真，动画器读取move值后打开移动动
+        
+                    }
+                }
+                // ========== 长按方向键 → 移动 ==========//普通处理，播放动画，设置动画参数
+                if ((Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.A) ||
+                    Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.D)))
+                {
+                    movefan();//之后可设置跳越时禁用
+                }
+                if (Input.GetKeyUp(KeyCode.A))//
+                {
+                    if (Input.GetKey(KeyCode.D) == false)//发现处于无移动状态,彻底松开移动键,发现右键没有被点击
+                    {
+        
+                        animator.SetBool("move", false);
+                        xSpeed = 0.5f;
+                        if (isattack == false)
+                            rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y);//减速停止，防止因为原来惯性导致速度转换问题
+                        xSpeed = 1f;
+                    }
+                    else //松开左键但是右键没有松开,采用未松开的键方向
+                    {
+                        if (isattack == false)
+                        {
+                            leftdirection = false;//这里记录方向，同时将改变角色朝向
+                            comdirection = leftdirection;
+                            FlipCharacter(leftdirection);//图片转换
+                        }
+                        else
+                        {
+                            comdirection = false;
+                        }
+                    }
+        
+                }
+                if (Input.GetKeyUp(KeyCode.D))
+                {
+                    if (Input.GetKey(KeyCode.A) == false)
+                    {
+                        animator.SetBool("move", false);
+                        xSpeed = 0.5f;
+                        if (isattack == false)
+                            rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y);
+                        xSpeed = 1f;
+                    }
+                    else //松开右键但是左键没有松开,采用未松开的键方向
+                    {
+                        if (isattack == false)
+                        {
+                            leftdirection = true;//这里记录方向，同时将改变角色朝向
+                            comdirection = leftdirection;
+                            FlipCharacter(leftdirection);//图片转换
+                        }
+                        else
+                        {
+                            comdirection = true;//记录缓存
+                        }
+        
+                    }
+                }
+            }
+            
+            if(buffmanager.HasTag("DisableJump")==false)
+            {
+                if (Input.GetKeyDown(KeyCode.Space) && isGrounded && isattack == false)//如果按下空格且在地面
+                {
+                    // print("跳跃成功");
+                    rb.velocity = new Vector2(rb.velocity.x, jumpForce);//设置向上速度
+                    isGrounded = false;//改变
+                    animator.SetBool("isground", false);//不在地面
+                }
+            }
+            //跳跃检测
+            
+        }
+
+        //  if(!isGrounded&&)
+        // 
+
+        //按键松开处理
+
+        AutoRestor();//调用自动恢复属性
+                     //记录这一帧的判断
+        showspeedx = rb.velocity.x;
+        showspeedy = rb.velocity.y;
+        wasGrounded = isGrounded;//地面
+        wasqiangti = isqiangti;//墙体
+    }
+    public void StartAttackCombo()//正常进入
+    {
+
+        isattack = true;//攻击
+        xSpeed = 0.1f;
+        rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y);//攻击触发减速停止 
+
+        // 如果当前不在攻击状态，触发攻击动画
+        if (Time.time <= NextattackcountTime)//如果在攻击次数累加的时间内,触发连击
+        {
+            attackcount++;//记录连击
+            if (attackcount > MaxAttackcount) attackcount = 1;
+        }
+        else
+        {
+            attackcount = 1;//重置为第一段攻击
+        }
+        animator.speed = 1f + AttackspeedBonus;
+        animator.SetBool("move", false);//关闭移动动画
+        animator.SetBool("attack", true);//自动跳转到攻击动画
+        animator.SetInteger("attacknum", attackcount);//设置攻击函数索引
+        animator.Play("attack" + attackcount, 0, 0f);//强制从第0开始
+
+    }
+    public void SpecialenterAttack4()//特殊进入攻击的方式，只有空闲时
+    {
+        isattack = true;//攻击
+
+        xSpeed = 0.1f;
+        rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y * 0.1f);//攻击触发减速停止 
+        attackcount = 4;
+        animator.speed = 1f + AttackspeedBonus;
+        animator.SetBool("move", false);//关闭移动动画
+        animator.SetBool("attack", true);//自动跳转到攻击动画
+        animator.SetInteger("attacknum", attackcount);//设置攻击函数索引
+        animator.Play("attack" + attackcount, 0, 0f);//强制从第0开始
+    }
+    public virtual void movefan()
+    {
+
+        animator.SetBool("move", true);
+        float moveX = 0;//当两键同时按下后返回0,即速度不变
+                        // float moveY=0;
+
+        if (Input.GetKey(KeyCode.A) && Input.GetKey(KeyCode.D))//如果发现两个按键同时按下，以默认方向为准
+        {
+            if (leftdirection) moveX = -1;
+            else moveX = 1;
+        }
+        else if (Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.D))
+        {
+            moveX = -1;
+            if (isattack == false)
+            {
+                leftdirection = true;
+                comdirection = leftdirection;
+                FlipCharacter(leftdirection);//图片转换
+
+            }
+            else
+            {
+                comdirection = true;
+            }
+        }
+        else if (!Input.GetKey(KeyCode.A) && Input.GetKey(KeyCode.D))
+        {
+            moveX = 1;
+            if (isattack == false)
+            {
+                leftdirection = false;
+                comdirection = leftdirection;
+                FlipCharacter(leftdirection);//图片转换
+            }
+            else
+            {
+                comdirection = false;
+            }
+        }
+        if (isattack == true) return;
+
+        //考虑墙体
+        if (moveX == -1 && leftqiangti) moveX = 0;//如果左方发现墙体且,并且速度方向是左，向左的速度设置为0，
+        else if (moveX == 1 && rightqiangti) moveX = 0;//如果右方发现墙体且,并且速度方向是右，向右的速度设置为0，
+                                                       //当然如果两边都发现了墙体则像掉入一个坑中那么就尝试使用跳约键                                               
+
+
+        float speedmultiplier = isGrounded ? 1f : 0.8f;
+
+
+        //if()
+        if (isDashing) return;
+        rb.velocity = new Vector2(moveX * moveSpeed * speedmultiplier * xSpeed, rb.velocity.y);
+        // rb.velocity = new Vector2(0, 0);
+        // qiangtifan();
+    }
+
+    public void check()//地面检测，左右墙体检测
+    {
+        //物理检测方法圆形(检测的位置,检测范围/圆形检测的半径,检测目标)
+        // isGrounded = Physics2D.OverlapCircle(groundCheck.position, groundCheckRadius, groundLayer);//每帧检测是否在地面
+        //创建了一个小物体用于检测地面是否发生了碰撞
+        h = boxCollider.bounds.size.y + 0.02f;
+        w = boxCollider.bounds.size.x * 1.4f;
+        Vector2 centert = new Vector2(transform.position.x, transform.position.y - h * 0.5f);
+        isGrounded = Physics2D.OverlapBox(centert, new Vector2(w, h), 0, groundLayer);//地面检测
+
+        float fboxw = 0.15f;//检测盒子宽
+        float fboxh = spriteRenderer.bounds.size.y * 0.7f;//检测盒子高
+        float sideoffset = spriteRenderer.size.x * 0.5f + 0.05f;//左右检测偏移量,物体宽大小的一半在稍微偏一点
+
+
+        //左右检测是否有墙体障碍物碰撞体类型
+        LayerMask layer = qingtiLayer | groundLayer;//
+        Vector2 lcentert = new Vector2(transform.position.x - sideoffset, transform.position.y);//左测检测框位置
+        leftqiangti = Physics2D.OverlapBox(lcentert, new Vector2(fboxw, fboxh), 0, layer);
+
+
+        Vector2 rcentert = new Vector2(transform.position.x + sideoffset, transform.position.y);//右侧检测框位置
+        rightqiangti = Physics2D.OverlapBox(rcentert, new Vector2(fboxw, fboxh), 0, layer);//(检测位置，检测大小，旋转角度，检测目标层)
+
+
+
+
+        isqiangti = leftqiangti || rightqiangti;//墙体检测
+
+    }
+    public void offmove()
+    {
+
+    }
+    public void FlipCharacter(bool direction)//人物模型反转
+    {
+
+        spriteRenderer.flipX = direction;   // 翻转，让朝左的图片显示为朝右
+
+
+        // 如果 horizontal == 0，不改变 flipX，角色保持最后的方向
+    }
+    public bool usejineng1()//技能1释放条件
+    {
+
+        return TP >= SkilloneTP && Skillone == true && isGrounded;
+    }
+
+    public float Equipmentadd()
+    {
+        return 1;
+    }
+
+
+    public void addgold(int gold)//收益
+    {
+        this.Gold += gold;
+    }
+    public bool newpackge()//角色使用存档后调用
+    {
+        HUDmange.hud.manageplane.packgeplane.delallitemlist();//清空原有物体
+        int i = 0;
+        for (i = 0; i < packge.Count; i++)
+        {
+            string classname = packge[i].itemclass;
+            string itemname = packge[i].itemname;
+            Sprite sprite;
+            if (classname == "装备")
+            {
+                sprite = EquipmentFactor.equipmentfactor.FindSprite(itemname);
+                if (sprite == null)
+                    return false;
+            }
+            else
+            {
+                continue;
+            }
+            if (sprite == null)
+            {
+                print("没有图片组件,背包填加失败");
+                continue;
+            }
+            HUDmange.hud.manageplane.packgeplane.creatitem(sprite, packge[i]);
+        }
+        return true;
+    }
+    public bool addpackge(string itemname, string classname, ItemUID itemUID)//背包添加,由商店系统调用
+    {
+
+        if (itemname == null || classname == null)
+        {
+            print("名字错误");
+            return false;
+        }
+        Sprite sprite = null;
+        if (classname == "装备")
+        {
+            sprite = EquipmentFactor.equipmentfactor.FindSprite(itemname);
+            if (sprite == null)
+                return false;
+        }
+        else
+        {
+            return false;
+        }
+        if (sprite == null)
+        {
+            print("没有图片组件,背包填加失败");
+            return false;
+        }
+        int index = packge.IndexOf(null);//先查找最近为空的下标,防止初始化时白占空间
+
+        if (index == -1)
+        {
+            if (packge.Count >= maxpackge)
+            {
+                print("背包容量已经满了" + maxpackge);
+                return false;
+            }
+            else
+            {
+                print("开辟新列表");
+            }
+            packge.Add(null);
+
+            index = packge.Count - 1;//计算新开辟列表的总数-1，为最后一个空间的指向
+        }
+        //else 代表找到一个为未使用的值
+
+        if (itemUID == null)//如果是第一次添加
+        {
+            packge[index] = new ItemUID { itemclass = classname, itemname = itemname, UID = CountUID++ };
+        }
+        else packge[index] = itemUID.Copydata();//代表是由装备栏卸下,有UID
+        HUDmange.hud.manageplane.packgeplane.creatitem(sprite, packge[index]);//更新背包
+        return true;
+
+    }
+    public bool delpackge(ItemUID itemUID)//
+    {
+
+        if (itemUID == null)
+        {
+            print("背包清除失败,itemUID=null");
+            return false;
+        }
+        packge.Remove(itemUID);
+
+        return true;
+    }
+    /* public int findequipnameindex<T>(List<T> a,T b)//根据T类型
+     {
+         int index = a.IndexOf(b);
+         return -1;
+     }
+    */
+    public bool addEquipmengtstatfan(ItemUID itemUID)//添加装备到装备栏读取伤害加成,成功返回true
+    {
+
+        if (itemUID.itemname == null)//如果名字为空
+        {
+            print(" addEquipmengtstatfan:名字为空");
+            return false;//结束
+        }
+
+
+        ItemDefinition equip = EquipmentFactor.equipmentfactor.findcodeusename(itemUID.itemname);//调用 使用名字查找代码函数
+        if (equip == null)
+        {
+            print(" addEquipmengtstatfan:装备系统找不到该装备");
+            return false;
+        }
+
+        int index = EquipmentStats.FindIndex(x => x == null || x.UID == 0 || x.itemname == null || x.itemclass == null);//查找是否还有空位，有的话返回这个空闲状态的下标
+        if (index == -1 || index >= EquipmentStats.Count)
+        {
+            print(" addEquipmengtstatfan:装备栏已满");
+            return false;
+        }
+        // print("index:"+index);
+        EquipmentStats[index] = itemUID.Copydata();
+        //  print("yes");
+        //  Equipmentadd
+        //第一,先进行基础加成
+        ActualMAX_HP += equip.MAX_HP;
+        ActualMAX_TP += equip.MAX_TP;
+        ActualAttack += equip.Attack;
+        ActualDefense += equip.Defense;
+        ActualmoveSpeed += equip.Movespeed;
+        //角色跳跃只增加百分比
+        ActualArmorBreak += equip.ArmorBreak;
+        ActualRestorehp += equip.Restorehp;
+        ActualRestoretp += equip.Restoretp;
+
+
+
+        ArmorBreakBonus += equip.ArmorBreakBonus;
+        AttackBonus += equip.AttackBonus;
+        AttackspeedBonus += equip.AttackspeedBonus;
+        MovespeedBonus += equip.MovespeedBonus;
+        MaxhpBonus += equip.MaxhpBonus;
+        MaxtpBonus += equip.MaxtpBonus;
+        CritRateBonus += equip.CritRateBonus;
+        DefenseBonus += equip.DefenseBonus;
+        CD += equip.CD;
+        RestorehpBonus += equip.RestorehpBonus;
+        RestoretpBonus += equip.RestoretpBonus;
+        RestoretimeBonus += equip.RestoretimeBonus;
+        LS += equip.LS;
+        //刷新属性
+        Actualstats();//刷新角色属性
+
+        return true;
+    }
+    public bool delEquipmengtstatfan(ItemUID itemUID)//清除装备属性,删除成功返回true
+    {
+        if (itemUID == null)//如果为空
+        {
+            return false;//结束
+        }
+        ItemDefinition equip = EquipmentFactor.equipmentfactor.findcodeusename(itemUID.itemname);//调用 使用名字查找代码函数
+        if (equip == null)
+        {
+            return false;
+        }
+        int index = EquipmentStats.IndexOf(itemUID);//通过具体引用查找
+        if (index < 0 || index >= EquipmentStats.Count)
+        {
+            print("找不到物体");
+            return false;
+        }
+
+        EquipmentStats[index].itemclass = null;//置为null值
+        EquipmentStats[index].itemname = null;
+        EquipmentStats[index].UID = 0;
+
+        ActualMAX_HP -= equip.MAX_HP;
+        ActualMAX_TP -= equip.MAX_TP;
+        ActualAttack -= equip.Attack;
+        ActualDefense -= equip.Defense;
+        ActualmoveSpeed -= equip.Movespeed;
+        ActualArmorBreak -= equip.ArmorBreak;
+        ActualRestorehp -= equip.Restorehp;
+        ActualRestoretp -= equip.Restoretp;
+
+        ArmorBreakBonus -= equip.ArmorBreakBonus;
+        AttackBonus -= equip.AttackBonus;
+        AttackspeedBonus -= equip.AttackspeedBonus;
+        MovespeedBonus -= equip.MovespeedBonus;
+        MaxhpBonus -= equip.MaxhpBonus;
+        MaxtpBonus -= equip.MaxtpBonus;
+        CritRateBonus -= equip.CritRateBonus;
+        DefenseBonus -= equip.DefenseBonus;
+        CD -= equip.CD;
+        RestorehpBonus -= equip.RestorehpBonus;
+        RestoretpBonus -= equip.RestoretpBonus;
+        RestoretimeBonus -= equip.RestoretimeBonus;
+        LS -= equip.LS;
+        Actualstats();//刷新角色加成属性，包含刷新ui
+
+        return true;
+    }
+    public float findhp(float hp)
+    {
+        return hp;
+    }
+    public virtual void addAttackEffect()
+    {
+
+    }
+    public virtual void addattackjineng1()
+    {
+
+    }
+    public void ResetAttack()//设置攻击冷却,由动画播放完后使用接口调用
+    {
+        NextattackcountTime = Time.time + MaxattackcountTime;//设置时间
+        Resetroleanimpos();//攻击完后立刻清空原有角色位置和,(只有第二次攻击,立马进行第三次攻击时才会进行清除),其余情况无效使用
+                           // 重置攻击状态
+        if (comboRequested == true)//判断是否已经在上次攻击时间点击过
+        {
+            comboRequested = false;
+            leftdirection = comdirection;
+            FlipCharacter(leftdirection);//图片转换
+            if (isGrounded || attackcount == 3)
+            {
+                StartAttackCombo();
+                return;
+            }
+        }
+
+        animator.speed = 1;
+        animator.SetBool("attack", false);
+        animator.SetInteger("attacknum", 0);//默认设为1
+
+        isattack = false;
+        xSpeed = 1;//减速系数重设为1
+    }
+    public void died()
+    {
+        StopAllCoroutines();//停止所有协程
+        //关闭所有动画恢复到常态
+        animator.SetBool("move", false);
+        animator.SetBool("shift", false);
+        animator.SetBool("attack", false);
+        animator.SetBool("isgruond", false);
+        if (rb != null)
+        {
+            rb.velocity = Vector2.zero;
+            rb.angularVelocity = 0f;
+            rb.bodyType = RigidbodyType2D.Kinematic;  // 不再受重力影响
+        }
+        Collider2D[] colliders = GetComponentsInChildren<Collider2D>();//找到所有自己和子物体的2d碰撞体
+        foreach (Collider2D col in colliders)
+        {
+            col.enabled = false;
+        }
+        print("玩家死亡");
+    }
+
+    /*角色动画事件控制函数*/
+
+    // Start is called before the first frame update
+    public virtual void setroleanimspos(int n)
+    {
+
+
+    }
+    public virtual void Resetroleanimpos()//重置角色动画移动
+    {
+
+    }
+    public void delectplant()
+    {
+        //2秒后死亡
+
+
+        StartCoroutine(GameData.gamedata.delrole());
+
+    }
+
+    //接口函数实现
+    public float TakeDamage(float damage, float ArmorBreak, GameObject attacker)
+    {
+        //ArmorBreak为敌人破甲
+        float Dfensenum = Defense * (1f + DefenseBonus) - ArmorBreak;
+        if (Dfensenum < 0f) Dfensenum = 0f;//如果防御被减到负数，都按0处理
+        damage -= Dfensenum;//伤害-= 防御*加成
+        if (damage <= 0)
+            damage = 1;//最低单次受到1点生命扣除
+        if (damage >= HP)
+        {
+            HP = 0;
+            live = false;//设置生命状态 
+            died();//设置死亡参数
+            delectplant();//死亡动画后删除
+        }
+        else HP -= damage;//扣血
+        kuangHPcode.addfan(HP);//刷新血条变化
+                               //  print("剩余:"+HP);
+        return damage;
+    }
+    public float DamageLS(float finalDamage)//伤害吸血,造成的实际伤害回血
+    {
+        print("此次吸血Ls=:" + finalDamage * LS);
+        HP += finalDamage * LS;
+        print("吸血触发Hp=:" + HP);
+        if (HP > MAX_HP) HP = MAX_HP;
+        return 0;
+    }
+    public float findArmorBreak()
+    {
+        return ArmorBreak * (1 + ArmorBreakBonus);
+    }
+    public void addbuff(Buff newbuff)
+    {
+        buffmanager.AddBuff(newbuff);//记录新buff
+        //瞬发类型考虑(控制类可能，特殊类也可呢),然后再更具不同类型进行考虑,立刻执行这个效果,如果是免疫的直接清除
+        if (newbuff.isInstant)//如果是瞬发
+        {
+            ApplyBuffEffect(newbuff);//主动使用buff效果
+            /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
+            checkbuffEndtype(newbuff);
+        }
+
+    }
+    public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff(未完成)
+    {
+        DelBuffEffect(buff);
+        //绝对效果类处理
+        //特殊类处理
+        //控制类处理
+        //数值类处理(主要,更具原先削弱的属性或者增加的属性进行一个相反的调用)
+        buffmanager.RemoveBuff(buff);//默认会处理标签
+    }
+    public void readbuff()//一般的有时间混合的buff的处理，(buff调用,buff调用),次数消耗型，应该在次数完成后立刻销毁
+    {
+        for (int i=buffmanager.activeBuffs.Count-1;i>=0;i--)
+        {
+            ApplyBuffEffect(buffmanager.activeBuffs[i]);//处理buff效果
+            /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
+            checkbuffEndtype(buffmanager.activeBuffs[i]);
+        }
+        Actualstats();//数值刷新
+    }
+    public void checkbuffEndtype(Buff buff)//清理buff的消耗,比如说如果是结束类型就
+     {
+        
+            if(buff.endType==BuffEndType.CountLimit)//次数消耗类型处理
+            {
+            /*处理情况(目前考虑到，如果是次数消耗型已经到了，是否要立刻删除的处理)*/
+                if (Time.time >= buff.NextTickTime)
+                {
+                    buff.Tickcount--;//减处理
+                    buff.NextTickTime = Time.time + buff.TickTime;//触发间隔
+                }
+                if(buff.Tickcount<=0)//消耗结束处理
+                {
+                    clearBuff(buff);
+                    return;
+                }
+                
+            
+            
+            }
+            else if (buff.endType == BuffEndType.TimeLimit)//时间消耗类型处理
+            {
+                if (Time.time >= buff.NextTickTime)//到触发时间处理
+                {
+                    buff.NextTickTime = Time.time + buff.NextendTime + 1f;//触发间隔应该是没有的，触发时间就设置为结束后
+
+                }
+                if (Time.time >= buff.NextendTime)
+                {
+                        clearBuff(buff);
+                        return;
+                }
+            }
+            else if (buff.endType == BuffEndType.Hybrid)//混合类型
+            {
+                if(Time.time>=buff.NextTickTime)
+                {
+                    buff.Tickcount--;
+                    buff.NextTickTime = Time.time + buff.TickTime;//触发间隔
+                }
+                
+                if (buff.Tickcount <= 0 || Time.time >= buff.NextendTime)
+                {
+                    clearBuff(buff);
+                    return;
+                }
+                
+            }  
+    }
+    public void ApplyBuffEffect(Buff buff)//使用buff数值,进行一次触发判断，未激活主动激活,已经激活的判断是否已经到触发时间
+    {
+        if (Time.time>=buff.NextTickTime&&buff.isstart==true) return;//如果是已经激活但是没有到触发时间情况下就不进行判断,直接返回
+
+        if (buff.isstart == false) buff.isstart = true;
+        if(buffmanager.IsBuffResisted(buff))//如果当前buff会被抵消
+        {
+            clearBuff(buff);
+            return;
+        }
+        switch (buff.buffType)
+        {
+            case BuffType.StatModifier:
+                // 【数值类】：直接把数值加到面板上
+                if (buff.buffStatType == BuffStatType.MoveSpeed)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualmoveSpeed += buff.buffnum;
+                    else
+                        MovespeedBonus += buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.Attack)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualAttack += buff.buffnum;
+                    else AttackBonus += buff.buffnum;
+                }
+                else if(buff.buffStatType==BuffStatType.AttackSpeed)
+                {
+                    
+                        AttackspeedBonus += buff.buffnum;//攻速
+                    
+                }
+                else if (buff.buffStatType == BuffStatType.CritRate)
+                {
+                    
+                        CritRateBonus += buff.buffnum;//暴击
+                    
+                }
+                else if (buff.buffStatType == BuffStatType.Defense)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualDefense += buff.buffnum;
+                    else DefenseBonus += buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.HP && buff.buffnum > 0)
+                {
+                    // 如果是中毒扣血
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        HP -= buff.buffnum;
+                    else HP -=buff.buffnum*ActualMAX_HP;
+                    if (HP < 0) HP = 0;
+                    NewUIHPTP();
+                    Debug.Log($"[使用] 扣血 {buff.buffnum}");
+                }
+                break;
+
+            case BuffType.Control:
+
+               if(buff.controlFlag==ControlFlag.Action)//禁用一且需要进行的动作(可以理解为眩晕)
+                {
+                    /*攻击打断，移动打断,技能施法打断,动画打断(应该专门做一个函数去处理这种情况)*/
+                    buffmanager.AddTag("DisableAction");//添加标签
+                }
+              else if (buff.controlFlag == ControlFlag.Attack)
+                {
+                    /*一般不做处理,注意已经进行的普工将不再被打断，如果需要打断，请进行动作处理*/
+                    buffmanager.AddTag("DisableAttack");//添加一个禁止攻击的标签
+                }
+              else if (buff.controlFlag == ControlFlag.Jump)
+                {
+                    /*禁止跳跃*/
+                    buffmanager.AddTag("DisableJump");//添加一个禁止跳跃的标签
+                }
+               else if(buff.controlFlag==ControlFlag.Move)
+                {
+                    buffmanager.AddTag("DisableMove");
+                }
+                else if (buff.controlFlag == ControlFlag.Skill)
+                {
+                    buffmanager.AddTag("DisableSkill");
+                }
+                else if (buff.controlFlag == ControlFlag.Turn)
+                {
+                    buffmanager.AddTag("DisableTurn");
+                }
+                break;
+            case BuffType.Special:
+              /*进行特殊效果的处理，比如就要霸体删除那些控制效果*/
+               
+                break;
+            case BuffType.Enchantment://附魔处理(组合buff处理)，因为通常是因为条件到才主动触发所有，不做处理
+
+                break;
+            case BuffType.Absolute:
+                // 【绝对类】：比如直接秒杀
+                HP = 0;
+                NewUIHPTP();
+                died();
+                break;
+        }
+       
+    }
+    public void DelBuffEffect(Buff buff)
+    {
+        switch (buff.buffType)
+        {
+            case BuffType.StatModifier:
+                // 【数值类】：把加上的数值原路扣回来（注意不用管 HP）
+                if (buff.buffStatType == BuffStatType.MoveSpeed)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualmoveSpeed -= buff.buffnum;
+                    else
+                        MovespeedBonus -= buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.Attack)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualAttack -= buff.buffnum;
+                    else
+                        AttackBonus -= buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.AttackSpeed)
+                {
+                    AttackspeedBonus -= buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.CritRate)
+                {
+                    CritRateBonus -= buff.buffnum;
+                }
+                else if (buff.buffStatType == BuffStatType.Defense)
+                {
+                    if (buff.buffModifierType == BuffModifierType.Flat)
+                        ActualDefense -= buff.buffnum;
+                    else
+                        DefenseBonus -= buff.buffnum;
+                }
+                // 【重点】：HP（中毒/流血）属于已发生的动作结算，无需任何回滚！
+                break;
+
+            case BuffType.Control:
+                // 【控制类】：移除对应的禁止标签，恢复玩家操作
+                if (buff.controlFlag == ControlFlag.Action)
+                {
+                    //因为 Action 是直接打断当前动作，Buff结束时自动就恢复了
+
+                    if(isattack==true)
+                    {
+
+                    }
+                    /*写上解除....一些状态*/
+                    buffmanager.RemoveTag("DisableAction");//
+                    Debug.Log("[清理] 解除强制打断状态");
+                }
+                else if (buff.controlFlag == ControlFlag.Attack)
+                {
+                    buffmanager.RemoveTag("DisableAttack");
+                }
+                else if (buff.controlFlag == ControlFlag.Jump)
+                {
+                    buffmanager.RemoveTag("DisableJump");
+                }
+                else if (buff.controlFlag == ControlFlag.Move)
+                {
+                    buffmanager.RemoveTag("DisableMove");
+                }
+                else if (buff.controlFlag == ControlFlag.Skill)
+                {
+                    buffmanager.RemoveTag("DisableSkill");
+                }
+                else if (buff.controlFlag == ControlFlag.Turn)
+                {
+                    buffmanager.RemoveTag("DisableTurn");
+                }
+                break;
+
+            case BuffType.Special:
+                // 【特殊类】：标签的移除已经由 BuffManager 内部自动处理了
+                // 这里只需处理视觉表现（比如关闭霸体的发光特效、无敌的残影）
+                if (buff.topname == "SuperArmor")
+                {
+                    Debug.Log($"[清理] 霸体状态结束");
+                    // 关闭发光特效
+                }
+                else if (buff.topname == "Invincible")
+                {
+                    Debug.Log($"[清理] 无敌状态结束");
+                    // 恢复正常透明度
+                }
+                break;
+
+            case BuffType.Enchantment:
+                // 【附魔类】：附魔过期后，武器不再附加属性
+                // 子Buff的生成逻辑在攻击时判断，这里只需要移除武器特效
+                Debug.Log($"[清理] 附魔 {buff.buffname} 消散");
+                break;
+
+            case BuffType.Absolute:
+                // 绝对效果（比如秒杀），人都死了不用清理
+                break;
+        }
+
+        // 如果是会影响最大生命值或当前生命值的 Buff，清理后强制刷新一次 UI 面板
+        // （防止因为上限改变导致当前血量显示异常）
+        NewUIHPTP();
+    }
+    //效果设置
+
+    //眩晕
+    //抓取
+    //击飞
+    //短暂受击
+    //伤害特效
+    //负面buff(灼烧，中毒，持续伤害)
+
+}

@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 61af73dc07545bf4f954643b6164eca1, type: 3}
+  m_Name: SceneData
+  m_EditorClassIdentifier: 
+  scenesets:
+  - Scenename: GameScene
+    chinesename: "\u590D\u6D3B\u623F\u95F4"
+    levelsets:
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 0
+      Enemynum: 0
+      enemySpawns: []
+  - Scenename: YellowSandWasteland
+    chinesename: "\u9EC4\u6C99\u4E4B\u5730"
+    levelsets:
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 1
+      Enemynum: 1
+      enemySpawns:
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 26, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 70, y: 3, z: 0}
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 1
+      Enemynum: 2
+      enemySpawns:
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 26, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 70, y: 3, z: 0}
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 1
+      Enemynum: 2
+      enemySpawns:
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 26, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 45, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 70, y: 3, z: 0}
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 1
+      Enemynum: 3
+      enemySpawns:
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 26, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 45, y: 3, z: 0}
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 70, y: 3, z: 0}
+    - rolespawn: {x: 0, y: 0, z: 0}
+      EnemyLevel: 1
+      Enemynum: 1
+      enemySpawns:
+      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+        spawn: {x: 60, y: 3, z: 0}
