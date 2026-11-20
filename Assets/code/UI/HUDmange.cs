@@ -11,6 +11,7 @@ public class HUDmange : MonoBehaviour
     public TP jineng1;
     public roleheadimage headimage;//头像框处理
     public Manageplane manageplane;//面板管理代码
+    
     private void Awake()
     {
         if (hud == null)

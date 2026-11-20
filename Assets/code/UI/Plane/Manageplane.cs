@@ -11,6 +11,7 @@ public class Manageplane : MonoBehaviour
     public SetPlane setPlane;
     public Packgeplane packgeplane;
     public shopstroe shopstroeplane;
+    public BuffshowPlane buffshowPlane;//buff展示面板
     public void Awake()
     {
         //场景物体创建时，默认激活场景物体防止部分内容未初始话

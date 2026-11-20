@@ -192,10 +192,10 @@ public class roleator : MonoBehaviour, interfacedamagehp
         kuangSkillonecode.setcolor(new Color(1f, 1f, 1f, 0.3f));//开始技能1默认灰色
         imageroleheadcode.setimage(imagerolehead);//设置角色头像
         imageroleheadcode.textcode.setname("等级:" + Level.ToString());
-
         //在创建预制体后手动设置
         setworry();//角色设置报错提醒
     }
+   
     public void Actualstats()//获得的数值=真实数值*加成
     {
         MAX_HP = ActualMAX_HP * (MaxhpBonus + 1);
@@ -278,8 +278,15 @@ public class roleator : MonoBehaviour, interfacedamagehp
         TP = MAX_TP;
         NewUIHPTP();
         // showspeedy += 1f*num;y轴保持速度不变
+        Buff buff = Buff.CreateStatTemplate("十秒内减速30%", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, -0.3f, 1, 10f, 0, BuffModifierType.Percent);
+        addbuff(buff);
+        //【测试】正面buff1：攻击 +20（固定值），持续 8 秒
+        Buff buffAtk = Buff.CreateStatTemplate("攻击+20", BuffStatType.Attack, BuffEndType.TimeLimit, 20f, 1, 8f);
+        addbuff(buffAtk);
 
-
+        //【测试】正面buff2：移速 +50%（百分比），持续 5 秒
+        Buff buffSpd = Buff.CreateStatTemplate("移速+50%", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, 0.5f, 1, 5f, 0f, BuffModifierType.Percent);
+        addbuff(buffSpd);
     }
     public bool saveroledata()
     {
@@ -319,6 +326,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 //  print("墙体="+isqiangti);
                 //    qiangtifan();
                 //   isqiangti=Physics2D.o
+        readbuff();//每帧读取buff,进行判断
         if (isGrounded != animator.GetBool("isground"))//如果当前帧与动画里的帧率不一样
         {
             animator.SetBool("isground", isGrounded);
@@ -968,6 +976,10 @@ public class roleator : MonoBehaviour, interfacedamagehp
             return;//不进行处理
         }
         buffmanager.AddBuff(newbuff);//记录新buff
+        //【修复】初始化时间戳。NextendTime 默认 0，不设置会被判定为已过期当场清除
+        newbuff.NextendTime = Time.time + newbuff.AllLiveTime;
+        if (newbuff.endType == BuffEndType.TimeLimit)
+            newbuff.NextTickTime = float.MaxValue;
         //瞬发类型考虑(控制类可能，特殊类也可呢),然后再更具不同类型进行考虑,立刻执行这个效果,如果是免疫的直接清除
         if (newbuff.isInstant)//如果是瞬发
         {
@@ -988,6 +1000,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
         //特殊类处理
         //控制类处理
         //数值类处理(主要,更具原先削弱的属性或者增加的属性进行一个相反的调用)
+        HUDmange.hud.manageplane.buffshowPlane.RemoveBuffUI(buff);
         buffmanager.RemoveBuff(buff);//默认会处理标签
     }
     public void readbuff()//一般的有时间混合的buff的处理，(buff调用,buff调用),次数消耗型，应该在次数完成后立刻销毁
@@ -1009,7 +1022,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 if (Time.time >= buff.NextTickTime)
                 {
                     buff.Tickcount--;//减处理
-                    buff.NextTickTime = Time.time + buff.TickTime;//触发间隔
+                buff.NextTickTime = buff.TickTime > 0f ? Time.time + buff.TickTime : float.MaxValue;//检查是否是有周期限制
                 }
                 if(buff.Tickcount<=0)//消耗结束处理
                 {
@@ -1017,17 +1030,13 @@ public class roleator : MonoBehaviour, interfacedamagehp
                     return;
                 }
             }
-            else if (buff.endType == BuffEndType.TimeLimit)//时间消耗类型处理
+            else if (buff.endType == BuffEndType.TimeLimit)//时间结束类型
             {
-                if (Time.time >= buff.NextTickTime)//到触发时间处理
-                {
-                    buff.NextTickTime = Time.time + buff.NextendTime + 1f;//触发间隔应该是没有的，触发时间就设置为结束后
-
-                }
+                
                 if (Time.time >= buff.NextendTime)
                 {
-                        clearBuff(buff);
-                        return;
+                    clearBuff(buff);
+                    return;
                 }
             }
             else if (buff.endType == BuffEndType.Hybrid)//混合类型
@@ -1035,7 +1044,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 if(Time.time>=buff.NextTickTime)
                 {
                     buff.Tickcount--;
-                    buff.NextTickTime = Time.time + buff.TickTime;//触发间隔
+                buff.NextTickTime = buff.TickTime > 0f ? Time.time + buff.TickTime : float.MaxValue;//检查是否是有周期限制
                 }
                 
                 if (buff.Tickcount <= 0 || Time.time >= buff.NextendTime)
@@ -1044,11 +1053,12 @@ public class roleator : MonoBehaviour, interfacedamagehp
                     return;
                 }
                 
-            }  
+            }
+        HUDmange.hud.manageplane.buffshowPlane.NewBuffText(buff);//检查完后更新buff
     }
     public void ApplyBuffEffect(Buff buff)//使用buff数值,进行一次触发判断，未激活主动激活,已经激活的判断是否已经到触发时间
     {
-        if (Time.time>=buff.NextTickTime&&buff.isstart==true) return;//如果是已经激活但是没有到触发时间情况下就不进行判断,直接返回
+        if (Time.time<=buff.NextTickTime&&buff.isstart==true) return;//如果是已经激活但是没有到触发时间情况下就不进行判断,直接返回
 
         if (buff.isstart == false) buff.isstart = true;//更改开始标志
         switch (buff.buffType)
