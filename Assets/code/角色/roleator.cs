@@ -737,12 +737,6 @@ public class roleator : MonoBehaviour, interfacedamagehp
 
         return true;
     }
-    /* public int findequipnameindex<T>(List<T> a,T b)//根据T类型
-     {
-         int index = a.IndexOf(b);
-         return -1;
-     }
-    */
     public bool addEquipmengtstatfan(ItemUID itemUID)//添加装备到装备栏读取伤害加成,成功返回true
     {
 
@@ -780,9 +774,6 @@ public class roleator : MonoBehaviour, interfacedamagehp
         ActualArmorBreak += equip.ArmorBreak;
         ActualRestorehp += equip.Restorehp;
         ActualRestoretp += equip.Restoretp;
-
-
-
         ArmorBreakBonus += equip.ArmorBreakBonus;
         AttackBonus += equip.AttackBonus;
         AttackspeedBonus += equip.AttackspeedBonus;
@@ -818,7 +809,6 @@ public class roleator : MonoBehaviour, interfacedamagehp
             print("找不到物体");
             return false;
         }
-
         EquipmentStats[index].itemclass = null;//置为null值
         EquipmentStats[index].itemname = null;
         EquipmentStats[index].UID = 0;
@@ -961,19 +951,37 @@ public class roleator : MonoBehaviour, interfacedamagehp
     {
         return ArmorBreak * (1 + ArmorBreakBonus);
     }
+    public void handleSpecial()//处理特殊情况buff的抵消原有buff
+    {
+        for(int i=buffmanager.activeBuffs.Count-1;i>=0;i--)
+        {
+            if (buffmanager.IsBuffResisted(buffmanager.activeBuffs[i]))//循环判断buff是否会被已经拥有的标签抵消
+            {
+                clearBuff(buffmanager.activeBuffs[i]);
+            }
+        }
+    }
     public void addbuff(Buff newbuff)
     {
+        if (buffmanager.IsBuffResisted(newbuff))//如果当前buff会被抵消
+        {
+            return;//不进行处理
+        }
         buffmanager.AddBuff(newbuff);//记录新buff
         //瞬发类型考虑(控制类可能，特殊类也可呢),然后再更具不同类型进行考虑,立刻执行这个效果,如果是免疫的直接清除
         if (newbuff.isInstant)//如果是瞬发
         {
-            ApplyBuffEffect(newbuff);//主动使用buff效果
+            if(newbuff.buffType==BuffType.Special)
+            {
+                handleSpecial();//进行一次循环判断该标签是否会抵消部分已经有的buff
+            }
+            else
+                ApplyBuffEffect(newbuff);//主动使用buff效果
             /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
             checkbuffEndtype(newbuff);
         }
-
     }
-    public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff(未完成)
+    public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
     {
         DelBuffEffect(buff);
         //绝对效果类处理
@@ -1008,9 +1016,6 @@ public class roleator : MonoBehaviour, interfacedamagehp
                     clearBuff(buff);
                     return;
                 }
-                
-            
-            
             }
             else if (buff.endType == BuffEndType.TimeLimit)//时间消耗类型处理
             {
@@ -1045,12 +1050,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     {
         if (Time.time>=buff.NextTickTime&&buff.isstart==true) return;//如果是已经激活但是没有到触发时间情况下就不进行判断,直接返回
 
-        if (buff.isstart == false) buff.isstart = true;
-        if(buffmanager.IsBuffResisted(buff))//如果当前buff会被抵消
-        {
-            clearBuff(buff);
-            return;
-        }
+        if (buff.isstart == false) buff.isstart = true;//更改开始标志
         switch (buff.buffType)
         {
             case BuffType.StatModifier:
@@ -1129,7 +1129,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 }
                 break;
             case BuffType.Special:
-              /*进行特殊效果的处理，比如就要霸体删除那些控制效果*/
+              /*进行特殊效果的处理，比如就要霸体删除那些控制效果,因为在霸体进来时已经添加了标签，需要在进来时进行修改*/
                
                 break;
             case BuffType.Enchantment://附魔处理(组合buff处理)，因为通常是因为条件到才主动触发所有，不做处理
