@@ -30,14 +30,6 @@ public class Manageplane : MonoBehaviour
             return;
         }
         activeplane.SetActive(false);
-    }
-    void Start()
-    {
-    }
-
-    // Update is called once per frame
-    void Update()
-    {
-        
+        activeplane = null;
     }
 }
