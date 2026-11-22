@@ -38,72 +38,70 @@ public class Buffmanager
     {
         return tagDictionary.ContainsKey(tag) && tagDictionary[tag] > 0;
     }
-    private bool CanAddBuff(Buff newBuff)//判断buff能否进入
+    public bool AddBuff(Buff newBuff)//Buff处理,重名处理成功返回true,失败返回flase
     {
-        // 如果 Buff 不是负面的，那肯定不需要拦截（比如加血、加攻、给自己上无敌）
-        if (!newBuff.isDebuff) return true;
 
-        // 规则 1：如果我身上有无敌标签 "Invincible"，拦截一切负面 Buff
-        if (HasTag("Invincible"))
-        {
-            Debug.Log($"【免疫】无敌状态抵挡了负面 Buff: {newBuff.buffname}");
-            return false;
-        }
-
-        // 规则 2：如果我身上有霸体标签 "SuperArmor"，拦截所有的控制类负面 Buff
-        if (HasTag("SuperArmor") && newBuff.buffType == BuffType.Control)
-        {
-            Debug.Log($"【免疫】霸体状态抵挡了控制 Buff: {newBuff.buffname}");
-            return false;
-        }
-
-        // 规则 3：如果身上有免疫某种特定元素的标签（比如以后扩展的 "ImmuneFrost"）
-        // 可以根据新 Buff 的名字或类型自己扩展判断...
-
-        // 没有任何标签能拦住它，允许添加！
-        return true;
-    }
-    public void AddBuff(Buff newBuff)
-    {
-        // 1. 拦截判断（内部调用 CanAddBuff）
-        if (!CanAddBuff(newBuff)) return;
-
-        // 2. 同名合并逻辑
+        //  同名合并逻辑
         for (int i = activeBuffs.Count - 1; i >= 0; i--)
         {
             var existingBuff = activeBuffs[i];
-            if (existingBuff.buffname == newBuff.buffname)//重名情况
+            if (existingBuff.buffname == newBuff.buffname&&newBuff.buffType==existingBuff.buffType)//重名情况且类型相同
             {
-                if (existingBuff.isPermanent) return;//永久天赋重合，不再添加
-
-                // 附魔类同名直接刷新时间,刷新次数
+                bool ischange=false;//能否重叠
+                if (existingBuff.isPermanent == newBuff.isPermanent && newBuff.isPermanent == true) return true;//永久天赋重合，不再添加
+                else if (existingBuff.isPermanent != newBuff.isPermanent) continue;
+                bool isSameTick = Mathf.Approximately(existingBuff.TickTime, newBuff.TickTime);//触发时间间隔是否相同
+                if (isSameTick == false) continue;
+                // 附魔类同名直接刷新时间,刷新次数,(如果是次数消耗型，改变结束时间无影响,它只会随着最后一次结束而结束；如果是时间消耗类型，改变次数也无影响，时间类的buff在设定上只考虑单次结果)
+                //关于3者触发的考虑，
                 if (existingBuff.buffType == BuffType.Enchantment)//附魔类型
                 {
-                    existingBuff.NextendTime = Time.time + newBuff.AllLiveTime;//生存时间重变
-                    existingBuff.AllLiveTime = existingBuff.AllLiveTime + newBuff.AllLiveTime;//记录总存活时间
-                    existingBuff.Tickcount = newBuff.Tickcount;//刷新触发次数
-                    return;
+                    ischange = true;
                 }
 
                 // 数值类判定
-                bool isSameStat = existingBuff.buffStatType == newBuff.buffStatType;//数值修改类型是否相同
-                bool isSameNum = Mathf.Approximately(existingBuff.buffnum, newBuff.buffnum);//数值是否相同
-                bool isSameTick = Mathf.Approximately(existingBuff.TickTime, newBuff.TickTime);//触发次数是否相同
-
-                if (existingBuff.endType == BuffEndType.CountLimit && isSameStat && isSameNum && isSameTick)//次数消耗型效果
+                else if (existingBuff.buffType == BuffType.StatModifier)
                 {
-                    existingBuff.Tickcount += newBuff.Tickcount; // 次数叠加
-                    return;
-                }
-                else if (existingBuff.endType == BuffEndType.TimeLimit && isSameStat && isSameNum && isSameTick)//时间消耗型效果
-                {
-                    existingBuff.NextendTime += newBuff.AllLiveTime; // 时间累加
-                    return;
-                }
+                    bool isSameStat = existingBuff.buffStatType == newBuff.buffStatType;//数值修改类型是否相同
+                    bool isSameNum = Mathf.Approximately(existingBuff.buffnum, newBuff.buffnum);//数值是否相同
+                    
 
-                // 混合型或数值不一致，先移除旧的
-                RemoveBuff(existingBuff);
-                break;
+                    if (isSameNum == false || isSameStat == false ) continue;//不成立不处理,继续检查下一个
+
+                    ischange = true;
+
+                }
+                //控制类型判断(基板上都是时间类型结束)
+               else if(existingBuff.buffType==BuffType.Control)
+                {
+                    if (existingBuff.controlFlag != newBuff.controlFlag) continue;//控制效果不相同
+
+                    ischange = true;
+                }
+                //特殊类只有标签处理，
+               else if(existingBuff.buffType==BuffType.Special)
+                {
+                    //暂不考虑，后续无异常处理，可删
+                    ischange = true;
+                }
+                else if(existingBuff.buffType==BuffType.Absolute)
+                {
+                    ischange = true;
+                }
+                // 
+                if(ischange==true)//发现可重叠的处理
+                {
+                    if (existingBuff.endType != BuffEndType.CountLimit)//如果不是计数型可以改变
+                    {
+                        existingBuff.NextendTime = Time.time + newBuff.AllLiveTime;//生存时间刷新
+                        existingBuff.AllLiveTime = newBuff.AllLiveTime;//记录新总存活时间
+
+                    }
+                    if (existingBuff.endType != BuffEndType.TimeLimit)//如果不是时间类型可以改变
+                        existingBuff.Tickcount = newBuff.Tickcount;//刷新触发次数
+                     return true;
+                }
+                
             }
         }
 
@@ -117,6 +115,7 @@ public class Buffmanager
             AddTag(newBuff.topname);
         }
         Debug.Log($"[仓库] 添加新 Buff: {newBuff.buffname}");
+        return false;//重名处理失败为新buff
     }
     public void RemoveBuff(Buff buffToRemove)//如果是数值类型的
     {

@@ -327,6 +327,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 //    qiangtifan();
                 //   isqiangti=Physics2D.o
         readbuff();//每帧读取buff,进行判断
+        TestBuffInput();//临时buff测试，正式版本请把 enableBuffTest 设为 false
         if (isGrounded != animator.GetBool("isground"))//如果当前帧与动画里的帧率不一样
         {
             animator.SetBool("isground", isGrounded);
@@ -975,7 +976,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
         {
             return;//不进行处理
         }
-        buffmanager.AddBuff(newbuff);//记录新buff
+       if( buffmanager.AddBuff(newbuff)==true)return;//记录新buff,如果返回值为真代表重名处理成功,否则代表为新的buff且已经记录
         //【修复】初始化时间戳。NextendTime 默认 0，不设置会被判定为已过期当场清除
         newbuff.NextendTime = Time.time + newbuff.AllLiveTime;
         if (newbuff.endType == BuffEndType.TimeLimit)
@@ -991,6 +992,49 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 ApplyBuffEffect(newbuff);//主动使用buff效果
             /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
             checkbuffEndtype(newbuff);
+        }
+    }
+    // ===== 临时 buff 测试：按数字键 1~5 触发（把 enableBuffTest 设为 false 可整体关闭）=====
+    public bool enableBuffTest = true;
+    public void TestBuffInput()
+    {
+        if (enableBuffTest == false) return;
+
+        // 1. 中毒：每秒扣 5 血，共 3 次（CountLimit + TickTime，验证周期触发与次数消耗）
+        if (Input.GetKeyDown(KeyCode.Alpha1))
+        {
+            Buff b = Buff.CreateStatTemplate("中毒", BuffStatType.HP, BuffEndType.CountLimit, 5f, 3, 10f, 1f);
+            b.isDebuff = true;
+            addbuff(b);
+        }
+
+        // 2. 眩晕 2 秒（Control + Action，验证控制标签与输入拦截）
+        if (Input.GetKeyDown(KeyCode.Alpha2))
+        {
+            Buff b = Buff.CreateControlTemplate(BuffEndType.TimeLimit, 2f, ControlFlag.Action);
+            b.buffname = "眩晕";
+            addbuff(b);
+        }
+
+        // 3. 名字叫"攻击+20"但数值是 +30（同名不同数值，应不合并、各自独立占一行）
+        if (Input.GetKeyDown(KeyCode.Alpha3))
+        {
+            Buff b = Buff.CreateStatTemplate("攻击+20", BuffStatType.Attack, BuffEndType.TimeLimit, 30f, 1, 6f);
+            addbuff(b);
+        }
+
+        // 4. "攻击+20" 同名同数值（应合并刷新时间，不新增行）
+        if (Input.GetKeyDown(KeyCode.Alpha4))
+        {
+            Buff b = Buff.CreateStatTemplate("攻击+20", BuffStatType.Attack, BuffEndType.TimeLimit, 20f, 1, 6f);
+            addbuff(b);
+        }
+
+        // 5. 防御+15%（Defense + Percent，验证该属性分支与撤销）
+        if (Input.GetKeyDown(KeyCode.Alpha5))
+        {
+            Buff b = Buff.CreateStatTemplate("防御+15%", BuffStatType.Defense, BuffEndType.TimeLimit, 0.15f, 1, 7f, 0f, BuffModifierType.Percent);
+            addbuff(b);
         }
     }
     public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
