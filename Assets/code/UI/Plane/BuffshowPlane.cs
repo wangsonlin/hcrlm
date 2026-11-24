@@ -49,5 +49,9 @@ public class BuffshowPlane : MonoBehaviour
         }
 
     }
+    public void RemoveAllBuff()
+    {
+
+    }
    
 }

@@ -502,6 +502,8 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
     public void StartAttackCombo()//正常进入
     {
+        //【即时型事件】攻击时
+        DispatchBuffEvent(BuffTriggerType.OnAttack, 0f, gameObject);
 
         isattack = true;//攻击
         xSpeed = 0.1f;
@@ -936,16 +938,38 @@ public class roleator : MonoBehaviour, interfacedamagehp
         damage -= Dfensenum;//伤害-= 防御*加成
         if (damage <= 0)
             damage = 1;//最低单次受到1点生命扣除
+
+        //【即时型事件】受击：护盾等规则在此吸收或修改伤害
+        BuffEventResult hurt = DispatchBuffEvent(BuffTriggerType.OnHurt, damage, attacker);//调用特殊buff的效果执行
+        damage = hurt.value;
+        if (hurt.intercepted)
+        {
+            kuangHPcode.addfan(HP);//血量不变，仅刷新显示
+            return 0f;//伤害被完全吸收，攻击者不会获得吸血
+        }
+
         if (damage >= HP)
         {
             HP = 0;
+
+            //【即时型事件】死亡：复活类规则在此拦截死亡
+            BuffEventResult death = DispatchBuffEvent(BuffTriggerType.OnDeath, 0f, attacker);
+            if (death.intercepted)
+            {
+                HP = death.value;
+                if (HP > MAX_HP) HP = MAX_HP;
+                live = true;
+                kuangHPcode.addfan(HP);
+                return damage;
+            }
+
             live = false;//设置生命状态 
             died();//设置死亡参数
             delectplant();//死亡动画后删除
         }
         else HP -= damage;//扣血
+
         kuangHPcode.addfan(HP);//刷新血条变化
-                               //  print("剩余:"+HP);
         return damage;
     }
     public float DamageLS(float finalDamage)//伤害吸血,造成的实际伤害回血
@@ -996,7 +1020,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
     // ===== 临时 buff 测试：按数字键 1~5 触发（把 enableBuffTest 设为 false 可整体关闭）=====
     public bool enableBuffTest = true;
-    public void TestBuffInput()
+    public void TestBuffInput()//Buff测试类型函数
     {
         if (enableBuffTest == false) return;
 
@@ -1036,6 +1060,34 @@ public class roleator : MonoBehaviour, interfacedamagehp
             Buff b = Buff.CreateStatTemplate("防御+15%", BuffStatType.Defense, BuffEndType.TimeLimit, 0.15f, 1, 7f, 0f, BuffModifierType.Percent);
             addbuff(b);
         }
+        // 6. 护盾：挡 3 次伤害，或 10 秒到期（混合结束，受击即时拦截）
+        if (Input.GetKeyDown(KeyCode.Alpha6))
+        {
+            Buff b = Buff.CreateSpecialTemplate("Shield", BuffEndType.Hybrid, 10f);
+            b.buffname = "护盾";
+            b.Tickcount = 3;
+            b.triggerType = BuffTriggerType.OnHurt;
+            addbuff(b);
+        }
+
+        // 7. 复活：死亡时拦截，恢复 50% 血量（死亡即时拦截）
+        if (Input.GetKeyDown(KeyCode.Alpha7))
+        {
+            Buff b = Buff.CreateSpecialTemplate("Revive", BuffEndType.TimeLimit, 999f);
+            b.buffname = "复活";
+            b.triggerType = BuffTriggerType.OnDeath;
+            addbuff(b);
+        }
+
+        // 8. 迅猛：每次攻击挂一个 3 秒移速+50%（附魔类作为触发器载体）
+        if (Input.GetKeyDown(KeyCode.Alpha8))
+        {
+            Buff speed = Buff.CreateStatTemplate("攻击加速", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, 0.5f, 1, 3f, 0f, BuffModifierType.Percent);
+            Buff enchant = Buff.CreateEnchantTemplate(new Buff[] { speed }, BuffEndType.TimeLimit, 999f);
+            enchant.buffname = "迅猛";
+            enchant.triggerType = BuffTriggerType.OnAttack;
+            addbuff(enchant);
+        }
     }
     public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
     {
@@ -1047,64 +1099,158 @@ public class roleator : MonoBehaviour, interfacedamagehp
         HUDmange.hud.manageplane.buffshowPlane.RemoveBuffUI(buff);
         buffmanager.RemoveBuff(buff);//默认会处理标签
     }
-    public void readbuff()//一般的有时间混合的buff的处理，(buff调用,buff调用),次数消耗型，应该在次数完成后立刻销毁
+    /* ===== 轮询型触发：readbuff 每帧调用，只处理 None / Time ===== */
+    public void readbuff()//每帧轮询，只处理轮询型触发条件；即时型由 DispatchBuffEvent 处理
     {
-        for (int i=buffmanager.activeBuffs.Count-1;i>=0;i--)
+        for (int i = buffmanager.activeBuffs.Count - 1; i >= 0; i--)
         {
-            ApplyBuffEffect(buffmanager.activeBuffs[i]);//处理buff效果
-            /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
-            checkbuffEndtype(buffmanager.activeBuffs[i]);
+            if (i >= buffmanager.activeBuffs.Count) continue;
+            Buff b = buffmanager.activeBuffs[i];
+
+            // 即时型触发条件的 buff 不参与轮询，只做结束判定
+            bool isImmediate = b.triggerType == BuffTriggerType.OnAttack
+                            || b.triggerType == BuffTriggerType.OnHurt
+                            || b.triggerType == BuffTriggerType.OnDeath;
+
+            if (!isImmediate && CheckTimeTrigger(b))
+            {
+                ApplyBuffEffect(b);//执行效果
+
+                // 按结束类型消耗：次数型/混合型每次触发减一次，时间型不变
+                if (b.endType == BuffEndType.CountLimit || b.endType == BuffEndType.Hybrid)
+                    b.Tickcount--;
+            }
+
+            if (checkbuffEndtype(b)) continue;//已结束并移除，不再刷新面板
+
+            HUDmange.hud.manageplane.buffshowPlane.NewBuffText(b);//刷新面板
         }
         Actualstats();//数值刷新
     }
-    public void checkbuffEndtype(Buff buff)//清理buff的消耗,比如说如果是结束类型就
-     {
-        
-            if(buff.endType==BuffEndType.CountLimit)//次数消耗类型处理
-            {
-            /*处理情况(目前考虑到，如果是次数消耗型已经到了，是否要立刻删除的处理)*/
-                if (Time.time >= buff.NextTickTime)
-                {
-                    buff.Tickcount--;//减处理
-                buff.NextTickTime = buff.TickTime > 0f ? Time.time + buff.TickTime : float.MaxValue;//检查是否是有周期限制
-                }
-                if(buff.Tickcount<=0)//消耗结束处理
-                {
-                    clearBuff(buff);
-                    return;
-                }
-            }
-            else if (buff.endType == BuffEndType.TimeLimit)//时间结束类型
-            {
-                
-                if (Time.time >= buff.NextendTime)
-                {
-                    clearBuff(buff);
-                    return;
-                }
-            }
-            else if (buff.endType == BuffEndType.Hybrid)//混合类型
-            {
-                if(Time.time>=buff.NextTickTime)
-                {
-                    buff.Tickcount--;
-                buff.NextTickTime = buff.TickTime > 0f ? Time.time + buff.TickTime : float.MaxValue;//检查是否是有周期限制
-                }
-                
-                if (buff.Tickcount <= 0 || Time.time >= buff.NextendTime)
-                {
-                    clearBuff(buff);
-                    return;
-                }
-                
-            }
-        HUDmange.hud.manageplane.buffshowPlane.NewBuffText(buff);//检查完后更新buff
-    }
-    public void ApplyBuffEffect(Buff buff)//使用buff数值,进行一次触发判断，未激活主动激活,已经激活的判断是否已经到触发时间
-    {
-        if (Time.time<=buff.NextTickTime&&buff.isstart==true) return;//如果是已经激活但是没有到触发时间情况下就不进行判断,直接返回
 
-        if (buff.isstart == false) buff.isstart = true;//更改开始标志
+    /* ===== 时间触发条件检测：本帧是否应当执行 buff 效果 ===== */
+    private bool CheckTimeTrigger(Buff b)
+    {
+        // 无条件型：进入列表后只触发一次
+        if (b.triggerType == BuffTriggerType.None)
+        {
+            if (b.isstart) return false;
+            b.isstart = true;
+            return true;
+        }
+
+        // 时间型：首次必定触发，之后按 TickTime 周期触发
+        if (!b.isstart)
+        {
+            b.isstart = true;
+            b.NextTickTime = Time.time + b.TickTime;
+            return true;
+        }
+
+        if (b.TickTime <= 0f) return false;//没配周期间隔，只触发一次
+        if (Time.time < b.NextTickTime) return false;//还没到点
+
+        b.NextTickTime = Time.time + b.TickTime;//排下一次
+        return true;
+    }
+
+    /* ===== 即时型事件分发：OnAttack / OnHurt / OnDeath ===== */
+    public BuffEventResult DispatchBuffEvent(BuffTriggerType evt, float value, GameObject source)//（触发类型,修改值,来源）
+    {
+        BuffEventResult r = new BuffEventResult();
+        r.value = value;//先记录值
+        r.intercepted = false;
+
+        int matched = 0;//诊断用：本次事件匹配到的 buff 数量
+        string firedNames = "";//诊断用：实际触发过的 buff 名字
+
+        for (int i = buffmanager.activeBuffs.Count - 1; i >= 0; i--)
+        {
+            if (i >= buffmanager.activeBuffs.Count) continue;
+            Buff b = buffmanager.activeBuffs[i];
+            if (b.triggerType != evt) continue;//非此次触发类型
+
+            matched++;
+
+            // 累计事件次数，攒够 requiredCount 才真正触发
+            // 已被其它规则拦截时，跳过后续的拦截型 buff；触发型 buff 仍然继续执行
+            if (r.intercepted && b.buffType == BuffType.Special) continue;
+
+            b.currentCount++;
+            if (b.currentCount < b.requiredCount) continue;//还没攒够次数，本次不触发
+
+            /*进行buff的效果触发*/
+            b.currentCount = 0;//触发后归零重新累计
+            firedNames += "[" + b.buffname + "]";
+            FireBuff(b, ref r, source);//按 buff 类型执行对应效果
+
+            // FireBuff 里可能已经移除了这个 buff，避免对已移除对象重复清理
+            if (buffmanager.activeBuffs.Contains(b))
+                checkbuffEndtype(b);
+
+        }
+
+        if (enableBuffTest) Debug.Log("[事件] " + evt + " 匹配 " + matched + " 个，触发 " + firedNames + (r.intercepted ? "（已拦截）" : ""));
+        return r;
+    }
+
+    /* ===== 统一执行入口：按 buff 类型决定怎么"做事" ===== */
+    private void FireBuff(Buff b, ref BuffEventResult r, GameObject source)//只有特殊buff下的部分buff需要处理
+    {
+        // 规则类：用 topname 区分具体规则，可修改事件数值或拦截事件
+        if (b.buffType == BuffType.Special && !string.IsNullOrEmpty(b.topname))//规则类
+        {
+            if (b.topname == "Shield")//护盾：完全吸收本次伤害
+            {
+                r.value = 0f;
+                r.intercepted = true;
+                b.Tickcount--;
+                Debug.Log("[规则] 护盾吸收伤害，剩余 " + b.Tickcount + " 次");
+                return;
+            }
+            if (b.topname == "Revive")//复活：拦截死亡并按比例恢复血量
+            {
+                r.value = MAX_HP * 0.5f;
+                r.intercepted = true;
+                clearBuff(b);
+                Debug.Log("[规则] 死亡被拦截，复活成功");
+                return;
+            }
+        }
+
+        // 普通 buff：直接应用效果
+        ApplyBuffEffect(b);
+    }
+    /* ===== 结束判定：返回 true 表示已结束并已从列表移除 ===== */
+    public bool checkbuffEndtype(Buff buff)
+    {
+        bool ended = false;
+
+        switch (buff.endType)
+        {
+            case BuffEndType.CountLimit://次数型：次数用完即结束
+                ended = buff.Tickcount <= 0;
+                break;
+
+            case BuffEndType.TimeLimit://时间型：到期即结束
+                ended = Time.time >= buff.NextendTime;
+                break;
+
+            case BuffEndType.Hybrid://混合型：任一满足即结束
+                ended = buff.Tickcount <= 0 || Time.time >= buff.NextendTime;
+                break;
+        }
+
+        if (ended)//如果到结束标准,进行删除
+        {
+            clearBuff(buff);
+            return true;
+        }
+        return false;
+    }
+    public void ApplyBuffEffect(Buff buff)//使用buff的效果,进行一次触发判断，未激活主动激活,已经激活的判断是否已经到触发时间
+    {
+
         switch (buff.buffType)
         {
             case BuffType.StatModifier:
@@ -1186,8 +1332,12 @@ public class roleator : MonoBehaviour, interfacedamagehp
               /*进行特殊效果的处理，比如就要霸体删除那些控制效果,因为在霸体进来时已经添加了标签，需要在进来时进行修改*/
                
                 break;
-            case BuffType.Enchantment://附魔处理(组合buff处理)，因为通常是因为条件到才主动触发所有，不做处理
-
+            case BuffType.Enchantment://附魔：触发型载体，执行时把子 buff 的副本挂到身上
+                if (buff.sonbuff != null)
+                {
+                    for (int i = 0; i < buff.sonbuff.Count; i++)
+                        addbuff(buff.sonbuff[i].CloneBuff());//必须克隆，避免共享同一个子buff实例
+                }
                 break;
             case BuffType.Absolute:
                 // 【绝对类】：比如直接秒杀

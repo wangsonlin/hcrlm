@@ -54,11 +54,11 @@ public class Buffmanager
                 if (isSameTick == false) continue;
                 // 附魔类同名直接刷新时间,刷新次数,(如果是次数消耗型，改变结束时间无影响,它只会随着最后一次结束而结束；如果是时间消耗类型，改变次数也无影响，时间类的buff在设定上只考虑单次结果)
                 //关于3者触发的考虑，
-                if (existingBuff.buffType == BuffType.Enchantment)//附魔类型
+                if (existingBuff.buffType == BuffType.Enchantment)//附魔类型：子buff内容相同才算同一个
                 {
+                    if (SonbuffSign(existingBuff) != SonbuffSign(newBuff)) continue;//子buff不同视为两个不同附魔
                     ischange = true;
                 }
-
                 // 数值类判定
                 else if (existingBuff.buffType == BuffType.StatModifier)
                 {
@@ -149,5 +149,21 @@ public class Buffmanager
 
 
         return false;
+    }
+
+    /* 生成附魔子buff的签名字符串，用于判断两个附魔的真实内容是否相同 */
+    private static string SonbuffSign(Buff b)//将子buff变成字符串继续比较
+    {
+        if (b.sonbuff == null || b.sonbuff.Count == 0) return "";
+
+        string s = "";
+        for (int i = 0; i < b.sonbuff.Count; i++)
+        {
+            Buff sub = b.sonbuff[i];
+            s += sub.buffname + "|" + sub.buffType + "|" + sub.buffStatType + "|"
+               + sub.buffnum.ToString("F3") + "|" + sub.buffModifierType + "|"
+               + sub.endType + ";";
+        }
+        return s;
     }
 }

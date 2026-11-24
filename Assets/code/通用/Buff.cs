@@ -2,13 +2,32 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // ==========================================
-// 1. 枚举定义区 (保持不变)
+// 1. 枚举定义区
 // ==========================================
 public enum BuffType { StatModifier, Control, Enchantment, Special, Absolute }
 public enum BuffStatType { None, Attack, Defense, MoveSpeed, AttackSpeed, CritRate, HP }
 public enum BuffEndType { TimeLimit, CountLimit, Hybrid }
 public enum BuffModifierType { Flat, Percent }
 public enum ControlFlag { None, Move, Attack, Skill, Jump, Turn, Action }
+
+// 触发条件：按执行方式分为两类
+//   轮询型：Time                          —— 由 readbuff 每帧检测是否到点
+//   即时型：OnAttack / OnHurt / OnDeath   —— 事件发生时通过 DispatchBuffEvent 即时分发
+public enum BuffTriggerType
+{
+    None = 0,      // 无条件，进入列表即生效（原有常驻 buff 的行为）
+    Time,          // 轮询型：到达 NextTickTime 时触发
+    OnAttack,      // 即时型：攻击时触发
+    OnHurt,        // 即时型：受击时触发
+    OnDeath,       // 即时型：死亡时触发（可用于拦截死亡实现复活）
+}
+
+// 即时型事件的处理结果：允许 buff 修改事件数值或直接拦截事件
+public struct BuffEventResult
+{
+    public float value;         // 修改后的数值（伤害值、复活后血量等）
+    public bool intercepted;    // 是否已拦截该事件（拦截后不再向下传递）
+}
 
 // ==========================================
 // 2. Buff 核心类
@@ -31,15 +50,21 @@ public class Buff
 
     public float TickTime;//触发间隔
     public float NextTickTime;//下次触发时间
+
     public float buffnum;//数值类具体数值
 
-    public List<Buff> sonbuff = null;
-    
+    public List<Buff> sonbuff = null;//子buff效果
+
     public string topname;//标签名字
 
     public bool isstart = false;//判断是否开始
     public bool isInstant = false;//是否瞬间触发
-    
+
+    /* 触发条件 */
+    public BuffTriggerType triggerType = BuffTriggerType.None;//靠什么时机执行效果(触发条件类型)
+    public int requiredCount = 1;//需要累计几次事件才触发（1 = 每次事件都触发）
+    [System.NonSerialized] public int currentCount = 0;//当前累计次数
+
 
     // ==========================================
     // 【核心1】：总构造函数 (集中处理基础数据)
@@ -155,5 +180,34 @@ public class Buff
         }
 
         return newBuff;
+    }
+
+    // ==========================================
+    // 【核心3】：深拷贝
+    // 附魔类触发时要把子 buff 的副本挂到角色身上，
+    // 若直接复用同一个实例，isstart / NextendTime / Tickcount 会被共享，导致状态错乱。
+    // ==========================================
+    public Buff CloneBuff()
+    {
+        Buff c = new Buff(
+            buffname, isDebuff, isPermanent, buffType, buffStatType,
+            endType, buffModifierType, Tickcount, AllLiveTime, TickTime, buffnum);
+
+        c.controlFlag = controlFlag;
+        c.topname = topname;
+        c.isInstant = isInstant;
+
+        c.triggerType = triggerType;
+        c.requiredCount = requiredCount;
+        c.currentCount = 0;
+
+        c.isstart = false;
+        c.NextendTime = 0f;
+        c.NextTickTime = 0f;
+
+        if (sonbuff != null)
+            c.sonbuff = new List<Buff>(sonbuff);
+
+        return c;
     }
 }
