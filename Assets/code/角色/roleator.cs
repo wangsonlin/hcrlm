@@ -1003,18 +1003,24 @@ public class roleator : MonoBehaviour, interfacedamagehp
        if( buffmanager.AddBuff(newbuff)==true)return;//记录新buff,如果返回值为真代表重名处理成功,否则代表为新的buff且已经记录
         //【修复】初始化时间戳。NextendTime 默认 0，不设置会被判定为已过期当场清除
         newbuff.NextendTime = Time.time + newbuff.AllLiveTime;
-        if (newbuff.endType == BuffEndType.TimeLimit)
-            newbuff.NextTickTime = float.MaxValue;
         //瞬发类型考虑(控制类可能，特殊类也可呢),然后再更具不同类型进行考虑,立刻执行这个效果,如果是免疫的直接清除
         if (newbuff.isInstant)//如果是瞬发
         {
-            if(newbuff.buffType==BuffType.Special)
+            if (newbuff.buffType == BuffType.Special)
             {
                 handleSpecial();//进行一次循环判断该标签是否会抵消部分已经有的buff
             }
-            else
+            else if(CheckTimeTrigger(newbuff))//检查触发时间
+            {
+
                 ApplyBuffEffect(newbuff);//主动使用buff效果
-            /*处理完数据，需要进行消耗判断,和处理下次触发时间(未完成)*/
+                if (newbuff.endType == BuffEndType.CountLimit || newbuff.endType == BuffEndType.Hybrid)//进行消耗检测
+                {
+                    newbuff.Tickcount--;
+                }
+                
+            }
+            /*处理完数据，需要进行消耗判断*/
             checkbuffEndtype(newbuff);
         }
     }
@@ -1088,6 +1094,17 @@ public class roleator : MonoBehaviour, interfacedamagehp
             enchant.triggerType = BuffTriggerType.OnAttack;
             addbuff(enchant);
         }
+        // 9. 战意：攻击 4 次触发一次加速，触发后冷却 8 秒，整体持续 2 分钟
+        if (Input.GetKeyDown(KeyCode.Alpha9))
+        {
+            Buff speed = Buff.CreateStatTemplate("战意加速", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, 0.5f, 1, 3f, 0f, BuffModifierType.Percent);
+            Buff enchant = Buff.CreateEnchantTemplate(new Buff[] { speed }, BuffEndType.TimeLimit, 120f);
+            enchant.buffname = "战意";
+            enchant.triggerType = BuffTriggerType.OnAttack;
+            enchant.requiredCount = 4;
+            enchant.TickTime = 8f;
+            addbuff(enchant);
+        }
     }
     public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
     {
@@ -1096,7 +1113,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
         //特殊类处理
         //控制类处理
         //数值类处理(主要,更具原先削弱的属性或者增加的属性进行一个相反的调用)
-        HUDmange.hud.manageplane.buffshowPlane.RemoveBuffUI(buff);
+        HUDmange.hud.manageplane.buffshowPlane.RemoveBuffUI(buff);//移除buff的效果
         buffmanager.RemoveBuff(buff);//默认会处理标签
     }
     /* ===== 轮询型触发：readbuff 每帧调用，只处理 None / Time ===== */
@@ -1107,20 +1124,15 @@ public class roleator : MonoBehaviour, interfacedamagehp
             if (i >= buffmanager.activeBuffs.Count) continue;
             Buff b = buffmanager.activeBuffs[i];
 
-            // 即时型触发条件的 buff 不参与轮询，只做结束判定
-            bool isImmediate = b.triggerType == BuffTriggerType.OnAttack
-                            || b.triggerType == BuffTriggerType.OnHurt
-                            || b.triggerType == BuffTriggerType.OnDeath;
+            // 有触发条件的 buff 不参与轮询，只做结束判定
 
-            if (!isImmediate && CheckTimeTrigger(b))
+            if (b.triggerType==BuffTriggerType.None&&CheckTimeTrigger(b))/*无条件类型且到触发时间*/
             {
                 ApplyBuffEffect(b);//执行效果
-
                 // 按结束类型消耗：次数型/混合型每次触发减一次，时间型不变
                 if (b.endType == BuffEndType.CountLimit || b.endType == BuffEndType.Hybrid)
                     b.Tickcount--;
             }
-
             if (checkbuffEndtype(b)) continue;//已结束并移除，不再刷新面板
 
             HUDmange.hud.manageplane.buffshowPlane.NewBuffText(b);//刷新面板
@@ -1128,35 +1140,41 @@ public class roleator : MonoBehaviour, interfacedamagehp
         Actualstats();//数值刷新
     }
 
-    /* ===== 时间触发条件检测：本帧是否应当执行 buff 效果 ===== */
+    /* 触发冷却处理*/
+    /* 轮询型：本帧是否应当应用 buff 效果（只给 readbuff 用） */
     private bool CheckTimeTrigger(Buff b)
     {
-        // 无条件型：进入列表后只触发一次
-        if (b.triggerType == BuffTriggerType.None)
-        {
-            if (b.isstart) return false;
-            b.isstart = true;
-            return true;
-        }
-
-        // 时间型：首次必定触发，之后按 TickTime 周期触发
+        // 首次必定应用一次
         if (!b.isstart)
         {
             b.isstart = true;
-            b.NextTickTime = Time.time + b.TickTime;
+            if (b.TickTime > 0f) b.NextTickTime = Time.time + b.TickTime;
             return true;
         }
 
-        if (b.TickTime <= 0f) return false;//没配周期间隔，只触发一次
+        if (b.TickTime <= 0f) return false;//没配周期，只应用一次
         if (Time.time < b.NextTickTime) return false;//还没到点
 
         b.NextTickTime = Time.time + b.TickTime;//排下一次
         return true;
     }
 
+    /* 即时型：冷却是否就绪。无冷却的 buff 永远就绪 */
+    private bool CheckCooldown(Buff b)
+    {
+        if (b.TickTime <= 0f) return true;//没配冷却，随时可以触发
+        return Time.time >= b.NextTickTime;
+    }
+
+    /* 即时型：触发成功后开始冷却 */
+    private void StartCooldown(Buff b)
+    {
+        if (b.TickTime > 0f) b.NextTickTime = Time.time + b.TickTime;
+    }
     /* ===== 即时型事件分发：OnAttack / OnHurt / OnDeath ===== */
     public BuffEventResult DispatchBuffEvent(BuffTriggerType evt, float value, GameObject source)//（触发类型,修改值,来源）
     {
+
         BuffEventResult r = new BuffEventResult();
         r.value = value;//先记录值
         r.intercepted = false;
@@ -1169,6 +1187,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
             if (i >= buffmanager.activeBuffs.Count) continue;
             Buff b = buffmanager.activeBuffs[i];
             if (b.triggerType != evt) continue;//非此次触发类型
+            if (CheckCooldown(b) == false) continue;//冷却中，本次不累加
 
             matched++;
 
@@ -1181,6 +1200,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
 
             /*进行buff的效果触发*/
             b.currentCount = 0;//触发后归零重新累计
+            StartCooldown(b);//触发成功后开始冷却
             firedNames += "[" + b.buffname + "]";
             FireBuff(b, ref r, source);//按 buff 类型执行对应效果
 

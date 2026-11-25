@@ -15,8 +15,7 @@ public enum ControlFlag { None, Move, Attack, Skill, Jump, Turn, Action }
 //   即时型：OnAttack / OnHurt / OnDeath   —— 事件发生时通过 DispatchBuffEvent 即时分发
 public enum BuffTriggerType
 {
-    None = 0,      // 无条件，进入列表即生效（原有常驻 buff 的行为）
-    Time,          // 轮询型：到达 NextTickTime 时触发
+    None = 0,      // 无条件，进入列表即生效（原有常驻 buff 的行为）         // 轮询型：到达 NextTickTime 时触发
     OnAttack,      // 即时型：攻击时触发
     OnHurt,        // 即时型：受击时触发
     OnDeath,       // 即时型：死亡时触发（可用于拦截死亡实现复活）
