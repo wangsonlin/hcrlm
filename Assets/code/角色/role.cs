@@ -29,6 +29,9 @@ public class role : roleator
         GameObject effect;
              effect = EffectManager.Instance.effectinstan(attackEffectPrefab,gameObject,spawnpos,leftdirection
                  ,Attack,friend,dir,1+AttackspeedBonus,attackcount);// Quaternion.identity:初始旋转状
+
+        AttackEffect hiteffect = effect == null ? null : effect.GetComponent<AttackEffect>();
+        if (hiteffect != null) hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
     }
     public override void addattackjineng1()//技能1产生，伤害设置，目标单位，右方单位，技能1已经写过销毁方法
     {

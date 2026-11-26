@@ -95,13 +95,11 @@ public class Buffmanager
                     {
                         existingBuff.NextendTime = Time.time + newBuff.AllLiveTime;//生存时间刷新
                         existingBuff.AllLiveTime = newBuff.AllLiveTime;//记录新总存活时间
-
                     }
                     if (existingBuff.endType != BuffEndType.TimeLimit)//如果不是时间类型可以改变
                         existingBuff.Tickcount = newBuff.Tickcount;//刷新触发次数
                      return true;
                 }
-                
             }
         }
 

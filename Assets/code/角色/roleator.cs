@@ -13,7 +13,9 @@ public class roleator : MonoBehaviour, interfacedamagehp
     public int CountUID = 20;
     public int Scenenum = 1;//通关的场景号，默认第一关
     public int SceneLevel = 0;//场景关卡编号
-    public Buffmanager buffmanager;
+    public Buffmanager buffmanager;//buff管理器
+    [System.NonSerialized] public List<Buff> pendingHitBuffs = new List<Buff>();//本次攻击要施加给目标的buff临时列表，攻击特效产生时整体交给特效
+    private bool collectingHitBuffs = false;//正在把附魔的子buff收集进 pendingHitBuffs
     public static roleator activerole;//创建全局静态,方便部分物体调访问角色数据
     public Sprite imagerolehead;//自行调整拖动   角色头像,
     public Sprite imagerolejineng1;//技能1图片
@@ -502,7 +504,10 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
     public void StartAttackCombo()//正常进入
     {
-        //【即时型事件】攻击时
+        //进入新一段攻击前，先清空上一次攻击遗留的临时buff列表
+        pendingHitBuffs.Clear();
+
+        //【即时型事件】攻击时：标了 effectToTarget 的附魔子buff会被收进 pendingHitBuffs
         DispatchBuffEvent(BuffTriggerType.OnAttack, 0f, gameObject);
 
         isattack = true;//攻击
@@ -528,6 +533,10 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
     public void SpecialenterAttack4()//特殊进入攻击的方式，只有空闲时
     {
+        //空中进入第四段同样要清空上一次的临时列表，并分发攻击事件
+        pendingHitBuffs.Clear();
+        DispatchBuffEvent(BuffTriggerType.OnAttack, 0f, gameObject);
+
         isattack = true;//攻击
 
         xSpeed = 0.1f;
@@ -1105,6 +1114,32 @@ public class roleator : MonoBehaviour, interfacedamagehp
             enchant.TickTime = 8f;
             addbuff(enchant);
         }
+
+        // 0. 霜火：每次攻击给命中的敌人挂"减速+灼烧"(附魔类 + effectToTarget，子buff施加给目标)
+        if (Input.GetKeyDown(KeyCode.Alpha0))
+        {
+            Buff slow = Buff.CreateStatTemplate("减速", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, -0.4f, 1, 3f, 0f, BuffModifierType.Percent);
+            slow.isDebuff = true;
+            Buff burn = Buff.CreateStatTemplate("灼烧", BuffStatType.HP, BuffEndType.CountLimit, 5f, 3, 10f, 1f);
+            burn.isDebuff = true;
+            Buff enchant = Buff.CreateEnchantTemplate(new Buff[] { slow, burn }, BuffEndType.TimeLimit, 999f);
+            enchant.buffname = "霜火";
+            enchant.triggerType = BuffTriggerType.OnAttack;
+            enchant.effectToTarget = true;//子buff不给角色自己，而是给被命中的敌人
+            addbuff(enchant);
+        }
+
+        // H. 荆棘：受到攻击时给攻击者挂减速(受击触发 + effectToTarget，子buff给打我的人)
+        if (Input.GetKeyDown(KeyCode.H))
+        {
+            Buff thornslow = Buff.CreateStatTemplate("减速", BuffStatType.MoveSpeed, BuffEndType.TimeLimit, -0.4f, 1, 3f, 0f, BuffModifierType.Percent);
+            thornslow.isDebuff = true;
+            Buff thorn = Buff.CreateEnchantTemplate(new Buff[] { thornslow }, BuffEndType.TimeLimit, 999f);
+            thorn.buffname = "荆棘";
+            thorn.triggerType = BuffTriggerType.OnHurt;
+            thorn.effectToTarget = true;//子buff给打我的人，不给自己
+            addbuff(thorn);
+        }
     }
     public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
     {
@@ -1202,7 +1237,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
             b.currentCount = 0;//触发后归零重新累计
             StartCooldown(b);//触发成功后开始冷却
             firedNames += "[" + b.buffname + "]";
-            FireBuff(b, ref r, source);//按 buff 类型执行对应效果
+            FireBuff(b, ref r, source, evt);//按 buff 类型执行对应效果
 
             // FireBuff 里可能已经移除了这个 buff，避免对已移除对象重复清理
             if (buffmanager.activeBuffs.Contains(b))
@@ -1215,7 +1250,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
 
     /* ===== 统一执行入口：按 buff 类型决定怎么"做事" ===== */
-    private void FireBuff(Buff b, ref BuffEventResult r, GameObject source)//只有特殊buff下的部分buff需要处理
+    private void FireBuff(Buff b, ref BuffEventResult r, GameObject source, BuffTriggerType evt)//
     {
         // 规则类：用 topname 区分具体规则，可修改事件数值或拦截事件
         if (b.buffType == BuffType.Special && !string.IsNullOrEmpty(b.topname))//规则类
@@ -1237,9 +1272,38 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 return;
             }
         }
+        /* ===== 附魔类 + effectToTarget：子buff不给携带者自己，而是给"事件对方" ===== */
+        if (b.effectToTarget && b.buffType == BuffType.Enchantment)
+        {
+            if (evt == BuffTriggerType.OnHurt || evt == BuffTriggerType.OnDeath)
+            {
+                //受击/死亡：source 就是打我(杀我)的人，立刻把子buff挂到他身上(荆棘/反伤)
+                ApplySonBuffsTo(b, source);
+                return;//子buff已经处理完，必须 return，否则下面的 ApplyBuffEffect 会再挂一份到自己身上
+            }
+            if (evt == BuffTriggerType.OnAttack)
+            {
+                //攻击：命中谁才给谁，先攒进临时列表，等攻击特效产生时整体交过去
+                collectingHitBuffs = true;
+                ApplyBuffEffect(b);
+                collectingHitBuffs = false;
+                return;
+            }
+        }
 
         // 普通 buff：直接应用效果
         ApplyBuffEffect(b);
+    }
+
+    /* ===== 把附魔的子buff挂到别人身上（受击反击用） ===== */
+    private void ApplySonBuffsTo(Buff enchant, GameObject target)
+    {
+        if (enchant == null || enchant.sonbuff == null) return;//buff为空
+        if (target == null || target == gameObject) return;//没有目标，或者目标就是自己，不做处理
+        interfacedamagehp targetcode = target.GetComponent<interfacedamagehp>();
+        if (targetcode == null) return;
+        for (int idx = 0; idx < enchant.sonbuff.Count; idx++)
+            targetcode.addbuff(enchant.sonbuff[idx].CloneBuff());//每个目标一份独立副本，状态互不影响
     }
     /* ===== 结束判定：返回 true 表示已结束并已从列表移除 ===== */
     public bool checkbuffEndtype(Buff buff)
@@ -1270,7 +1334,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
     public void ApplyBuffEffect(Buff buff)//使用buff的效果,进行一次触发判断，未激活主动激活,已经激活的判断是否已经到触发时间
     {
-
+       
         switch (buff.buffType)
         {
             case BuffType.StatModifier:
@@ -1356,7 +1420,11 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 if (buff.sonbuff != null)
                 {
                     for (int i = 0; i < buff.sonbuff.Count; i++)
-                        addbuff(buff.sonbuff[i].CloneBuff());//必须克隆，避免共享同一个子buff实例
+                    {
+                        Buff son = buff.sonbuff[i].CloneBuff();//必须克隆，避免共享同一个子buff实例
+                        if (collectingHitBuffs) pendingHitBuffs.Add(son);//本次攻击要打给目标，先攒进临时列表
+                        else addbuff(son);//否则照旧挂到自己身上
+                    }
                 }
                 break;
             case BuffType.Absolute:

@@ -21,6 +21,8 @@ public class AttackEffect : MonoBehaviour,intefaceattack
     public float ArmorBreak;
     public float livetime;
     public float animspeed = 1f;
+    public List<Buff> prefabHitBuffs = new List<Buff>();//预制体上配置：本次攻击命中时施加给目标的buff
+    [System.NonSerialized] public List<Buff> runtimeHitBuffs = new List<Buff>();//由攻击产生者在生成特效时传入的buff列表
     Animator animator;
 
     HashSet<GameObject> hashset = new HashSet<GameObject>();//HashSet<T>创建一个T类型的集合，集合元素不可相同,记录已经造成伤害的目标
@@ -147,10 +149,35 @@ public class AttackEffect : MonoBehaviour,intefaceattack
                 code.TakeDamage(attackhp, owner.GetComponent<interfacedamagehp>().findArmorBreak(), owner);//触发扣血,返回告诉受伤物体，产生伤害的角色
                 print("扣除血量"+attackhp);
                 hashset.Add(root);//将此物体加入已经伤害过集合物体名单,防止下次重复伤害
+                ApplyHitBuffs(code);//把本次攻击携带的buff施加给命中目标
             }
         }
     }
   
+    /* ===== 本次攻击携带的buff ===== */
+    public void SetHitBuffList(List<Buff> list)//由攻击产生者调用：把本次攻击要施加给目标的buff交给特效
+    {
+        runtimeHitBuffs.Clear();
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++)
+            if (list[i] != null) runtimeHitBuffs.Add(list[i]);//只存引用，真正施加时再各自克隆
+    }
+    void ApplyHitBuffs(interfacedamagehp target)//先挂预制体配置的，再挂产生者传入的
+    {
+        if (target == null) return;
+        ApplyHitBuffList(prefabHitBuffs, target);
+        ApplyHitBuffList(runtimeHitBuffs, target);
+    }
+    void ApplyHitBuffList(List<Buff> list, interfacedamagehp target)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] == null) continue;
+            target.addbuff(list[i].CloneBuff());//每个目标拿一份独立副本，状态互不影响
+        }
+    }
+
     public void setattackhp(float num)//设置伤害
     {
         attackhp = num;
@@ -190,6 +217,7 @@ public class AttackEffect : MonoBehaviour,intefaceattack
         this.dir = dir;
         spriteRenderer.flipX =leftdircition;//更据传递的方向选择是向左还是向右
         hashset.Clear();//清空原来的列表
+        runtimeHitBuffs.Clear();//清空上一次攻击传入的buff，防止对象池复用时残留
         this.animspeed = animspeed;//调整动画的播放速度
         if (animator != null)
         {

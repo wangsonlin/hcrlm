@@ -46,6 +46,9 @@ public class group2 : guaitor, interfacedamagehp
         GameObject effect = EffectManager.Instance.effectinstan(attackprefab,gameObject,spawnpos,leftdirection,
             Attack,friend,dir,1,0);// Quaternion.identity:初始旋转状态
 
+        AttackEffect hiteffect = effect == null ? null : effect.GetComponent<AttackEffect>();
+        if (hiteffect != null) hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
+
         // attackcode.check();//调用攻击特效检测
        
       

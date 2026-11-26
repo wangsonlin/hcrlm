@@ -52,13 +52,14 @@ public class Buff
 
     public float buffnum;//数值类具体数值
 
-    public List<Buff> sonbuff = null;//子buff效果
+    [System.NonSerialized] public List<Buff> sonbuff = null;//子buff效果(递归结构，Unity不序列化，全部由代码构建)
 
     public string topname;//标签名字
 
     public bool isstart = false;//判断是否开始
     public bool isInstant = false;//是否瞬间触发
 
+    public bool effectToTarget = false;   // true = 触发时把子buff施加给事件目标，而不是自己
     /* 触发条件 */
     public BuffTriggerType triggerType = BuffTriggerType.None;//靠什么时机执行效果(触发条件类型)
     public int requiredCount = 1;//需要累计几次事件才触发（1 = 每次事件都触发）
@@ -195,6 +196,7 @@ public class Buff
         c.controlFlag = controlFlag;
         c.topname = topname;
         c.isInstant = isInstant;
+        c.effectToTarget = effectToTarget;
 
         c.triggerType = triggerType;
         c.requiredCount = requiredCount;
