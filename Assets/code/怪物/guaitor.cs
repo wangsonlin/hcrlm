@@ -38,6 +38,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     public LayerMask groundLayer;//地面层
     public bool isground=false;//检测是否在地面
     public GameObject attackprefab;
+    public float knockbackUntil = 0f;//击退结束时间，这段时间内不接管刚体速度，让冲量自己衰减
 
     public float Defense = 10f;//防御力
     public float ArmorBreak = 0f;//破甲,攻击时无视部分护甲值
@@ -167,6 +168,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     {
 
         if (buffmanager.HasTag("DisableAction"))return;//禁止一切形式的动作
+        if (Time.time < knockbackUntil) return;//击退期间不接管速度，否则刚加上的冲量会被下一帧的移动逻辑覆盖
 
 
         
@@ -277,6 +279,40 @@ public class guaitor : MonoBehaviour, interfacedamagehp
         //
     } 
     //接口实现
+    /* ===== 强制打断：停掉正在播放的动画、正在跑的协程、身上的速度；
+       已经产生的攻击特效不做处理，让它自己播完 ===== */
+    public void InterruptAction()
+    {
+        //1. 关掉正在播放的动画
+        if (anim != null)
+        {
+            anim.speed = 1f;
+            anim.SetBool("move", false);
+            anim.SetBool("attack", false);
+        }
+
+        //2. 停掉协程里的动作处理(目前只有攻击冷却 setattack)，停完立刻重新计时；
+        //   否则 isattack 再也不会变回 true，打断一次怪物就永远不攻击了
+        StopAllCoroutines();
+        isattack = false;
+        StartCoroutine(setattack());//重新开始攻击冷却计时
+
+        //3. 复位状态
+        xspeed = 1f;//减速系数复位
+        issetdircetion = true;//允许重新调整朝向
+    }
+
+    /* ===== 击退：先清掉怪物自身速度，再按方向施加力速度 ===== */
+    public void Knockback(Vector3 direction, float force)
+    {
+        if (rb == null || force == 0f) return;
+        Vector2 dir = new Vector2(direction.x, direction.y);//2d游戏，z轴方向恒为0
+        if (dir.sqrMagnitude < 0.000001f) return;//没有方向就不推
+        rb.velocity = Vector2.zero;//先清掉自身速度，否则原有惯性会抵消掉击退
+        rb.velocity = dir.normalized * force;//再施加力速度
+        knockbackUntil = Time.time + 0.25f;//这0.25秒内移动逻辑不覆盖速度，否则横向击退看不见
+    }
+
     public float TakeDamage(float damage, float ArmorBreak ,GameObject attacker)
     {
         if(lives==false)
@@ -649,6 +685,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
                 {
                     /*攻击打断，移动打断,技能施法打断,动画打断(应该专门做一个函数去处理这种情况)*/
                     buffmanager.AddTag("DisableAction");//添加标签
+                    InterruptAction();//立刻打断当前正在进行的动作
                 }
                 else if (buff.controlFlag == ControlFlag.Attack)
                 {

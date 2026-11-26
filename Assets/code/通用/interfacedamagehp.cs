@@ -18,5 +18,6 @@ public  interface  interfacedamagehp
     void addAttackEffect();//攻击产生
     //效果函数,(基础:速度调整(减速,加速),持续(恢复，掉值),霸体控制,)(进阶:灼烧，寒冰)
     void addbuff(Buff newbuff);//减速
+    void Knockback(Vector3 direction, float force);//击退：先清掉目标自身速度，再按方向施加力速度
 
 }

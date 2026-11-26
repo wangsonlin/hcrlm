@@ -23,6 +23,8 @@ public class AttackEffect : MonoBehaviour,intefaceattack
     public float animspeed = 1f;
     public List<Buff> prefabHitBuffs = new List<Buff>();//预制体上配置：本次攻击命中时施加给目标的buff
     [System.NonSerialized] public List<Buff> runtimeHitBuffs = new List<Buff>();//由攻击产生者在生成特效时传入的buff列表
+    public Vector3 hitForceDir = Vector3.zero;//本次攻击的击退方向(2d游戏，z轴恒为0)
+    public float hitForce = 0f;//本次攻击的击退力大小，0表示不击退
     Animator animator;
 
     HashSet<GameObject> hashset = new HashSet<GameObject>();//HashSet<T>创建一个T类型的集合，集合元素不可相同,记录已经造成伤害的目标
@@ -150,6 +152,7 @@ public class AttackEffect : MonoBehaviour,intefaceattack
                 print("扣除血量"+attackhp);
                 hashset.Add(root);//将此物体加入已经伤害过集合物体名单,防止下次重复伤害
                 ApplyHitBuffs(code);//把本次攻击携带的buff施加给命中目标
+                if (hitForce > 0f) code.Knockback(hitForceDir, hitForce);//把击退施加给命中目标
             }
         }
     }
@@ -176,6 +179,13 @@ public class AttackEffect : MonoBehaviour,intefaceattack
             if (list[i] == null) continue;
             target.addbuff(list[i].CloneBuff());//每个目标拿一份独立副本，状态互不影响
         }
+    }
+
+    /* ===== 本次攻击的击退 ===== */
+    public void SetHitForce(Vector3 direction, float force)//由攻击产生者调用：设置本次攻击的击退方向和力
+    {
+        hitForceDir = new Vector3(direction.x, direction.y, 0f);//2d游戏，z轴固定为0
+        hitForce = force;
     }
 
     public void setattackhp(float num)//设置伤害
@@ -218,6 +228,8 @@ public class AttackEffect : MonoBehaviour,intefaceattack
         spriteRenderer.flipX =leftdircition;//更据传递的方向选择是向左还是向右
         hashset.Clear();//清空原来的列表
         runtimeHitBuffs.Clear();//清空上一次攻击传入的buff，防止对象池复用时残留
+        hitForce = 0f;//对象池复用时必须清掉上一段的击退配置，否则会带到下一次攻击
+        hitForceDir = Vector3.zero;
         this.animspeed = animspeed;//调整动画的播放速度
         if (animator != null)
         {

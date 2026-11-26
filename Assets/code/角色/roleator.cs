@@ -939,6 +939,42 @@ public class roleator : MonoBehaviour, interfacedamagehp
     }
 
     //接口函数实现
+    /* ===== 强制打断：停掉正在播放的动画、正在跑的协程、身上的速度；
+       已经产生的攻击特效不做处理，让它自己播完 ===== */
+    public void InterruptAction()
+    {
+        //1. 关掉正在播放的动画
+        if (animator != null)
+        {
+            animator.speed = 1f;
+            animator.SetBool("move", false);
+            animator.SetBool("attack", false);
+            animator.SetBool("shift", false);
+            animator.SetInteger("attacknum", 0);
+        }
+
+        //2. 停掉协程驱动的位移/攻击处理(冲刺、落地重击)
+        if (dashCoroutine != null)
+        {
+            StopCoroutine(dashCoroutine);
+            dashCoroutine = null;
+        }
+
+        //3. 复位攻击状态，否则攻击动画被掐断后会一直卡在攻击里
+        comboRequested = false;//被打断时不接续连击
+        ResetAttack();//走正常收招流程，复位 isattack / attacknum / xSpeed / 位移偏移
+    }
+
+    /* ===== 击退：先清掉角色自身速度，再按方向施加力速度 ===== */
+    public void Knockback(Vector3 direction, float force)
+    {
+        if (rb == null || force == 0f) return;
+        Vector2 dir = new Vector2(direction.x, direction.y);//2d游戏，z轴方向恒为0
+        if (dir.sqrMagnitude < 0.000001f) return;//没有方向就不推
+        rb.velocity = Vector2.zero;//先清掉自身速度，否则原有惯性会抵消掉击退
+        rb.velocity = dir.normalized * force;//再施加力速度
+    }
+
     public float TakeDamage(float damage, float ArmorBreak, GameObject attacker)
     {
         //ArmorBreak为敌人破甲
@@ -1139,6 +1175,18 @@ public class roleator : MonoBehaviour, interfacedamagehp
             thorn.triggerType = BuffTriggerType.OnHurt;
             thorn.effectToTarget = true;//子buff给打我的人，不给自己
             addbuff(thorn);
+        }
+
+        // Y. 震击：每次攻击给命中的敌人挂 1 秒眩晕(配合击退：先把速度打断清零，再推)
+        if (Input.GetKeyDown(KeyCode.Y))
+        {
+            Buff stun = Buff.CreateControlTemplate(BuffEndType.TimeLimit, 1f, ControlFlag.Action);
+            stun.buffname = "眩晕";
+            Buff shock = Buff.CreateEnchantTemplate(new Buff[] { stun }, BuffEndType.TimeLimit, 999f);
+            shock.buffname = "震击";
+            shock.triggerType = BuffTriggerType.OnAttack;
+            shock.effectToTarget = true;//眩晕给被命中的敌人
+            addbuff(shock);
         }
     }
     public void clearBuff(Buff buff)//考虑自己在特殊情况下的清除buff
@@ -1388,6 +1436,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 {
                     /*攻击打断，移动打断,技能施法打断,动画打断(应该专门做一个函数去处理这种情况)*/
                     buffmanager.AddTag("DisableAction");//添加标签
+                    InterruptAction();//立刻打断当前正在进行的动作
                 }
               else if (buff.controlFlag == ControlFlag.Attack)
                 {

@@ -26,12 +26,39 @@ public class role : roleator
         //攻击特效产生方向
         Vector3 spawnpos = transform.position;
 
+        /*本次攻击的击退：方向 + 力大小，按攻击段手动配置，方便后续按段扩展*/
+        Vector3 hitforcedir = Vector3.zero;
+        float hitforce = 0f;
+        switch (attackcount)
+        {
+            case 1://第一段：不击退
+                hitforcedir = Vector3.zero;
+                hitforce = 0f;
+                break;
+            case 2://第二段：顺着角色朝向往前推
+                hitforcedir = leftdirection ? Vector3.left : Vector3.right;
+                hitforce = 8f;
+                break;
+            case 3://第三段：向上挑飞
+                hitforcedir = Vector3.up;
+                hitforce = 4f;
+                break;
+            case 4://第四段：向下砸
+                hitforcedir = Vector3.down;
+                hitforce = 5f;
+                break;
+        }
+
         GameObject effect;
              effect = EffectManager.Instance.effectinstan(attackEffectPrefab,gameObject,spawnpos,leftdirection
                  ,Attack,friend,dir,1+AttackspeedBonus,attackcount);// Quaternion.identity:初始旋转状
 
         AttackEffect hiteffect = effect == null ? null : effect.GetComponent<AttackEffect>();
-        if (hiteffect != null) hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
+        if (hiteffect != null)
+        {
+            hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
+            hiteffect.SetHitForce(hitforcedir, hitforce);//把本次攻击的击退方向和力交给特效
+        }
     }
     public override void addattackjineng1()//技能1产生，伤害设置，目标单位，右方单位，技能1已经写过销毁方法
     {
