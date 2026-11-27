@@ -38,6 +38,9 @@ public class role : roleator
             case 2://第二段：顺着角色朝向往前推
                 hitforcedir = leftdirection ? Vector3.left : Vector3.right;
                 hitforce = 8f;
+                Buff stun = Buff.CreateControlTemplate(BuffEndType.TimeLimit, 2f, ControlFlag.Action);
+                stun.buffname = "眩晕";
+                pendingHitBuffs.Add(stun);
                 break;
             case 3://第三段：向上挑飞
                 hitforcedir = Vector3.up;
@@ -51,21 +54,21 @@ public class role : roleator
 
         GameObject effect;
              effect = EffectManager.Instance.effectinstan(attackEffectPrefab,gameObject,spawnpos,leftdirection
-                 ,Attack,friend,dir,1+AttackspeedBonus,attackcount);// Quaternion.identity:初始旋转状
-
-        AttackEffect hiteffect = effect == null ? null : effect.GetComponent<AttackEffect>();
-        if (hiteffect != null)
-        {
-            hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
-            hiteffect.SetHitForce(hitforcedir, hitforce);//把本次攻击的击退方向和力交给特效
-        }
+                 ,Attack,friend,dir,1+AttackspeedBonus,attackcount
+                 ,pendingHitBuffs,hitforcedir,hitforce);//把本次攻击的buff和击退一起交给特效
     }
     public override void addattackjineng1()//技能1产生，伤害设置，目标单位，右方单位，技能1已经写过销毁方法
     {
         print("技能1");
         Vector3 spawnpos = transform.position + new Vector3(leftdirection ? -0.5f : 0.5f, 0, 0);
-      GameObject effect = effect = EffectManager.Instance.effectinstan(attackjinengPrefab, gameObject, spawnpos, leftdirection
-                 , 50 + 1.5f * Attack, friend, dir, 1 + AttackspeedBonus, attackcount);// Quaternion.identity:初始旋转状
+        /* 技能命中附带数据：buff列表 / 击退方向 / 击退力。后续各技能按自己的效果往里填 */
+        List<Buff> jinengHitBuffs = new List<Buff>();
+        Vector3 jinengHitForceDir = Vector3.zero;
+        float jinengHitForce = 0f;
+
+        GameObject effect = EffectManager.Instance.effectinstan(attackjinengPrefab, gameObject, spawnpos, leftdirection
+                 , 50 + 1.5f * Attack, friend, dir, 1 + AttackspeedBonus, attackcount
+                 , jinengHitBuffs, jinengHitForceDir, jinengHitForce);//把命中附带数据交给特效
         
     }
 

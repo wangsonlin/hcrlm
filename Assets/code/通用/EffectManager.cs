@@ -21,12 +21,14 @@ public class EffectManager : MonoBehaviour
         }
     }
     public GameObject effectinstan(GameObject prefab,GameObject own
-        , Vector3 pos, bool leftdirection, float damage, LayerMask friend, LayerMask dir, float animspeed, int comboIndex)
+        , Vector3 pos, bool leftdirection, float damage, LayerMask friend, LayerMask dir, float animspeed, int comboIndex
+        , List<Buff> hitBuffs, Vector3 hitForceDir, float hitForce)//特效产生处理：把命中附带buff与击退一起交给特效
     {
         GameObject effectitem = effectinstan(prefab,pos);//获取不用调用组件的
         intefaceattack inattack = effectitem.GetComponent<intefaceattack>();
         if (inattack != null)
-            inattack.setitem(own, damage, leftdirection, friend, dir, animspeed, comboIndex);//调用组件的
+            inattack.setitem(own, damage, leftdirection, friend, dir, animspeed, comboIndex,
+                hitBuffs, hitForceDir, hitForce);//调用组件的
         else print("没有接口setitem");
             return effectitem;
     }

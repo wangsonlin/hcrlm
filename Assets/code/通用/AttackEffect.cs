@@ -148,11 +148,12 @@ public class AttackEffect : MonoBehaviour,intefaceattack
             interfacedamagehp code = hit.GetComponent<interfacedamagehp>();
             if (code!=null)
             {
-                code.TakeDamage(attackhp, owner.GetComponent<interfacedamagehp>().findArmorBreak(), owner);//触发扣血,返回告诉受伤物体，产生伤害的角色
+                float realdamage = code.TakeDamage(attackhp, owner.GetComponent<interfacedamagehp>().findArmorBreak(), owner);//触发扣血,返回告诉受伤物体，产生伤害的角色
                 print("扣除血量"+attackhp);
                 hashset.Add(root);//将此物体加入已经伤害过集合物体名单,防止下次重复伤害
                 ApplyHitBuffs(code);//把本次攻击携带的buff施加给命中目标
-                if (hitForce > 0f) code.Knockback(hitForceDir, hitForce);//把击退施加给命中目标
+                //只有真正造成伤害才施加击退：已经死亡的目标 TakeDamage 返回0，尸体不该再被推
+                if (hitForce > 0f && realdamage > 0f) code.Knockback(hitForceDir, hitForce);//把击退施加给命中目标
             }
         }
     }
@@ -217,26 +218,28 @@ public class AttackEffect : MonoBehaviour,intefaceattack
         Destroy(gameObject, livetime);
     }
 
-    void intefaceattack.setitem(GameObject owner, float damage,bool leftdircition,LayerMask friend, LayerMask dir, float animspeed, int comboIndex)
+    void intefaceattack.setitem(GameObject owner, float damage,bool leftdircition,LayerMask friend, LayerMask dir, float animspeed, int comboIndex
+        , List<Buff> hitBuffs, Vector3 newHitForceDir, float newHitForce)
     {
         hashset.Clear();//清空索引，防止下次攻击无法造成伤害
         this.owner = owner;
         this.attackhp = damage;
         this.friend = friend;
-        //  attackcode.dirlate = "group2";//设置敌人层为group2
         this.dir = dir;
         spriteRenderer.flipX =leftdircition;//更据传递的方向选择是向左还是向右
-        hashset.Clear();//清空原来的列表
-        runtimeHitBuffs.Clear();//清空上一次攻击传入的buff，防止对象池复用时残留
-        hitForce = 0f;//对象池复用时必须清掉上一段的击退配置，否则会带到下一次攻击
-        hitForceDir = Vector3.zero;
         this.animspeed = animspeed;//调整动画的播放速度
+
+        /* 先清掉上一次残留的数据，再把本次的buff和击退直接装上（两个 Set 内部都会先清空） */
+        SetHitBuffList(hitBuffs);
+        SetHitForce(newHitForceDir, newHitForce);
+
         if (animator != null)
         {
             int seg = Mathf.Clamp(comboIndex, 1, 4);//限制在第1~4段之间
             animator.speed = animspeed;//对象池复用时Start不会重复执行,所以这里每次都要设
             animator.Play("attack" + seg, 0, 0f);//直接播放对应段数的特效动画,避免复用残留的旧状态
             animator.SetInteger("attacknum", seg);
+            /* 放在装配之后：第0帧的check会立刻执行，此时buff与击退必须已经是本次的数据 */
             animator.Update(0f);//立刻求值一次,把第0帧写进SpriteRenderer,否则这一帧会露上一段的残留画面
         }
     }

@@ -903,17 +903,11 @@ public class roleator : MonoBehaviour, interfacedamagehp
         animator.SetBool("shift", false);
         animator.SetBool("attack", false);
         animator.SetBool("isgruond", false);
-        if (rb != null)
-        {
-            rb.velocity = Vector2.zero;
-            rb.angularVelocity = 0f;
-            rb.bodyType = RigidbodyType2D.Kinematic;  // 不再受重力影响
-        }
-        Collider2D[] colliders = GetComponentsInChildren<Collider2D>();//找到所有自己和子物体的2d碰撞体
-        foreach (Collider2D col in colliders)
-        {
-            col.enabled = false;
-        }
+
+        /* 刚体和碰撞体全部保留：
+           不再把速度清零、不再切成 Kinematic、不再禁用碰撞体。
+           尸体保持死亡那一刻的速度，靠惯性和重力自然飞出去，
+           并且继续和地面/墙碰撞；尸体也不再接收新的击退力(见 AttackEffect.check)。 */
         print("玩家死亡");
     }
 
@@ -977,6 +971,8 @@ public class roleator : MonoBehaviour, interfacedamagehp
 
     public float TakeDamage(float damage, float ArmorBreak, GameObject attacker)
     {
+        if (live == false) return 0f;//已经死亡：尸体不再受击、不再被击退
+
         //ArmorBreak为敌人破甲
         float Dfensenum = Defense * (1f + DefenseBonus) - ArmorBreak;
         if (Dfensenum < 0f) Dfensenum = 0f;//如果防御被减到负数，都按0处理
@@ -1184,7 +1180,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
             stun.buffname = "眩晕";
             Buff shock = Buff.CreateEnchantTemplate(new Buff[] { stun }, BuffEndType.TimeLimit, 999f);
             shock.buffname = "震击";
-            shock.triggerType = BuffTriggerType.OnAttack;
+            shock.triggerType = BuffTriggerType.OnAttack;//设置为攻击触发
             shock.effectToTarget = true;//眩晕给被命中的敌人
             addbuff(shock);
         }
@@ -1356,6 +1352,8 @@ public class roleator : MonoBehaviour, interfacedamagehp
     /* ===== 结束判定：返回 true 表示已结束并已从列表移除 ===== */
     public bool checkbuffEndtype(Buff buff)
     {
+
+        if (buff.isPermanent == true) return false;//为永久天赋
         bool ended = false;
 
         switch (buff.endType)

@@ -26,6 +26,10 @@ public class attackjineng1 : MonoBehaviour,intefaceattack
    public float STime=0.02f;
     float speedtime;
     HashSet<GameObject> hashset = new HashSet<GameObject>();
+    /* 技能命中要附带的数据：buff列表 / 击退方向 / 击退力，由 EffectManager 一起传进来，后续技能自己消费 */
+    public List<Buff> hitBuffs = new List<Buff>();
+    public Vector3 hitForceDir = Vector3.zero;
+    public float hitForce = 0f;
     private void Awake()
     {
            spriteRenderer = GetComponent<SpriteRenderer>();
@@ -131,19 +135,25 @@ public class attackjineng1 : MonoBehaviour,intefaceattack
         gameObject.SetActive(false);
        // Destroy(gameObject);
     }
-   public  void  setitem(GameObject owner, float damage, bool leftdircition, LayerMask friend, LayerMask dir, float animspeed, int comboIndex)
+   public void setitem(GameObject owner, float damage, bool leftdircition, LayerMask friend, LayerMask dir, float animspeed, int comboIndex
+        , List<Buff> hitBuffs, Vector3 newHitForceDir, float newHitForce)
     {
         hashset.Clear();//清空索引，防止下次攻击无法造成伤害
         this.owner = owner;
         this.attackhp = damage;
         this.friend = friend;
-        //  attackcode.dirlate = "group2";//设置敌人层为group2
         this.dir = dir;
         spriteRenderer.flipX = leftdircition;//更据传递的方向选择是向左还是向右
         if (leftdircition == true)
             this.dircetion = -1;
         else
             this.dircetion = 1;
+
+        /* 先清掉上一次残留的数据，再把本次的buff和击退直接装上 */
+        this.hitBuffs.Clear();
+        if (hitBuffs != null) this.hitBuffs.AddRange(hitBuffs);
+        this.hitForceDir = new Vector3(newHitForceDir.x, newHitForceDir.y, 0f);//2d游戏，z轴恒为0
+        this.hitForce = newHitForce;
 
             animator.SetBool("start", true);
         animator.SetBool("move", true);

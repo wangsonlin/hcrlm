@@ -44,10 +44,8 @@ public class group2 : guaitor, interfacedamagehp
         Vector3 spawnpos = transform.position + new Vector3(leftdirection ? -1.6f : 1.6f, 0.05f, 0f);
         //实例化特效
         GameObject effect = EffectManager.Instance.effectinstan(attackprefab,gameObject,spawnpos,leftdirection,
-            Attack,friend,dir,1,0);// Quaternion.identity:初始旋转状态
-
-        AttackEffect hiteffect = effect == null ? null : effect.GetComponent<AttackEffect>();
-        if (hiteffect != null) hiteffect.SetHitBuffList(pendingHitBuffs);//把本次攻击攒下的buff交给特效
+            Attack,friend,dir,1,0
+            ,pendingHitBuffs,Vector3.zero,0f);//把本次攻击攒下的buff交给特效(怪物攻击暂不带击退)
 
         // attackcode.check();//调用攻击特效检测
        

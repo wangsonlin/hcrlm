@@ -146,7 +146,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     public virtual bool attackcheck()//检测能否在攻击
     {
         //攻击检测框，包含自身
-        if (buffmanager.HasTag("DisableAttack")) return false;
+        
 
         float boxwidth = 2f;
         float boxheifht = sprite.bounds.size.y;
@@ -172,7 +172,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
 
 
         
-        if (attackcheck()&& buffmanager.HasTag("DisableAttack")==false)//攻击检查
+        if (buffmanager.HasTag("DisableAttack")==false&&attackcheck())//攻击检查
         {
             //设置攻击时间，调整攻击冷却，播放攻击动画，设置部分参数
             //  anim.SetBool("move", false);
@@ -240,7 +240,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
         anim.SetBool("attack", false);
         xspeed = 1;//减速系数重设为1
         //print("设置减速成功");
-       endfan();
+       endfan();//开启结束调整
         StartCoroutine(setattack());//开启携程
     
     }
@@ -261,23 +261,16 @@ public class guaitor : MonoBehaviour, interfacedamagehp
         
     } 
     public void died()
-    {   StopAllCoroutines();//停止所有协程
+    {
+        StopAllCoroutines();//停止所有协程
         anim.SetBool("move", false);
         anim.SetBool("attack", false);
-        
-        if (rb != null)
-        {
-            rb.velocity = Vector2.zero;
-            rb.angularVelocity = 0f;
-            rb.bodyType = RigidbodyType2D.Kinematic;  // 不再受重力影响
-        }
-        Collider2D[] colliders = GetComponentsInChildren<Collider2D>();//找到所有自己和子物体的2d碰撞体
-        foreach (Collider2D col in colliders)
-        {
-            col.enabled = false;
-        }
-        //
-    } 
+
+        /* 刚体和碰撞体全部保留：
+           不再把速度清零、不再切成 Kinematic、不再禁用碰撞体。
+           尸体保持死亡那一刻的速度，靠惯性和重力自然飞出去，
+           并且继续和地面/墙碰撞；尸体也不再接收新的击退力(见 AttackEffect.check)。 */
+    }
     //接口实现
     /* ===== 强制打断：停掉正在播放的动画、正在跑的协程、身上的速度；
        已经产生的攻击特效不做处理，让它自己播完 ===== */
@@ -605,6 +598,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     /* ===== 结束判定：返回 true 表示已结束并已从列表移除 ===== */
     public bool checkbuffEndtype(Buff buff)
     {
+        if (buff.isPermanent == true)return false;//为永久天赋
         bool ended = false;
 
         switch (buff.endType)

@@ -7,8 +7,8 @@ using UnityEngine;
 public enum BuffType { StatModifier, Control, Enchantment, Special, Absolute }
 public enum BuffStatType { None, Attack, Defense, MoveSpeed, AttackSpeed, CritRate, HP }
 public enum BuffEndType { TimeLimit, CountLimit, Hybrid }
-public enum BuffModifierType { Flat, Percent }
-public enum ControlFlag { None, Move, Attack, Skill, Jump, Turn, Action }
+public enum BuffModifierType { Flat, Percent }//数值类专属
+public enum ControlFlag { None, Move, Attack, Skill, Jump, Turn, Action }//控制类专属
 
 // 触发条件：按执行方式分为两类
 //   轮询型：Time                          —— 由 readbuff 每帧检测是否到点
