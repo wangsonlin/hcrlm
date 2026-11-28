@@ -33,6 +33,28 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     public Buffmanager buffmanager;
     [System.NonSerialized] public List<Buff> pendingHitBuffs = new List<Buff>();//本次攻击要施加给目标的buff临时列表，攻击特效产生时整体交给特效
     private bool collectingHitBuffs = false;//正在把附魔的子buff收集进 pendingHitBuffs
+
+    /* ===== 主干线状态 =====
+       动画器里用一个 int 参数 x 表示，取值必须和 group2.controller 里的状态编号一致。
+       主干线 guai/guaimove/guaiattackcha 做全连接，任意两点 1 跳可达；
+       hurt / died 是特殊状态：hurt 播完回主干，died 没有出口。 */
+    public enum EnemyAnimState { Idle = 0, Move = 1, Attack = 2, Hurt = 3, Die = 4 }
+    [System.NonSerialized] public int animstate = 0;//当前主干线状态
+
+    public void SetAnimState(EnemyAnimState s)
+    {
+        animstate = (int)s;
+        if (anim != null) anim.SetInteger("x", animstate);
+    }
+
+    /* 强制播放特殊状态：参数同步 + 直接播放，绕过过渡图 */
+    public void ForcePlayAnim(EnemyAnimState s, string statename)
+    {
+        animstate = (int)s;
+        if (anim == null) return;
+        anim.SetInteger("x", animstate);
+        anim.Play(statename, 0, 0f);
+    }
     public bool issetdircetion = true;
     public Animator anim;//动画器控制参数
     public LayerMask groundLayer;//地面层
@@ -166,17 +188,11 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     }
     public void autoAIAction()//包含自动追击敌人，和默认左右移动，自动返回出生点
     {
-
         if (buffmanager.HasTag("DisableAction"))return;//禁止一切形式的动作
         if (Time.time < knockbackUntil) return;//击退期间不接管速度，否则刚加上的冲量会被下一帧的移动逻辑覆盖
 
-
-        
-        if (buffmanager.HasTag("DisableAttack")==false&&attackcheck())//攻击检查
+        if (attackcheck() && buffmanager.HasTag("DisableAttack")==false)//攻击检查
         {
-            //设置攻击时间，调整攻击冷却，播放攻击动画，设置部分参数
-            //  anim.SetBool("move", false);
-
             if (isattack)
             {
                 //进入新一次攻击前，先清空上一次攻击遗留的临时buff列表
@@ -184,29 +200,27 @@ public class guaitor : MonoBehaviour, interfacedamagehp
                 //【即时型事件】攻击时：标了 effectToTarget 的附魔子buff会被收进 pendingHitBuffs
                 DispatchBuffEvent(BuffTriggerType.OnAttack, 0f, gameObject);
 
-                //可写步骤1  与普通函数调用相同
                 isattack = false;
                 issetdircetion = false;//将方向固定不允许调整方向
-                anim.SetBool("move", false);
-                anim.SetBool("attack", true);
                 xspeed = 0.1f;
-                //产生特效由怪物调用
-               // ResetAttack();
-
+                SetAnimState(EnemyAnimState.Attack);//主干线：进入攻击，特效由动画事件产生
             }
         }
-        else if (anim.GetBool("attack")==false&&automovecheck())//检查能否移动
+        else if (animstate == (int)EnemyAnimState.Attack)
         {
-            anim.SetBool("move", true);
+            //攻击还没收尾：不接管移动，也不改主干线状态
+        }
+        else if (automovecheck())//检查能否移动
+        {
+            SetAnimState(EnemyAnimState.Move);
             rb.velocity = new Vector2(xspeed * movespeed*(1+MovespeedBonus) * (leftdirection ? -1 : 1), rb.velocity.y);
 
             print("追击");
         }
         else
         {
-            anim.SetBool("move", false);
+            SetAnimState(EnemyAnimState.Idle);
         }
-
     }
     public virtual void addAttackEffect()//1.6f,0.05f
     {
@@ -237,7 +251,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
 
         //步骤二
         // 重置攻击状态
-        anim.SetBool("attack", false);
+        SetAnimState(EnemyAnimState.Idle);//攻击收尾，回主干线待机
         xspeed = 1;//减速系数重设为1
         //print("设置减速成功");
        endfan();//开启结束调整
@@ -263,8 +277,8 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     public void died()
     {
         StopAllCoroutines();//停止所有协程
-        anim.SetBool("move", false);
-        anim.SetBool("attack", false);
+        anim.speed = 1f;//复位动画速度
+        ForcePlayAnim(EnemyAnimState.Die, "died");//强制进入死亡状态，绕过过渡图
 
         /* 刚体和碰撞体全部保留：
            不再把速度清零、不再切成 Kinematic、不再禁用碰撞体。
@@ -276,13 +290,9 @@ public class guaitor : MonoBehaviour, interfacedamagehp
        已经产生的攻击特效不做处理，让它自己播完 ===== */
     public void InterruptAction()
     {
-        //1. 关掉正在播放的动画
-        if (anim != null)
-        {
-            anim.speed = 1f;
-            anim.SetBool("move", false);
-            anim.SetBool("attack", false);
-        }
+        //1. 关掉正在播放的动画，回主干线待机
+        if (anim != null) anim.speed = 1f;
+        SetAnimState(EnemyAnimState.Idle);
 
         //2. 停掉协程里的动作处理(目前只有攻击冷却 setattack)，停完立刻重新计时；
         //   否则 isattack 再也不会变回 true，打断一次怪物就永远不攻击了
