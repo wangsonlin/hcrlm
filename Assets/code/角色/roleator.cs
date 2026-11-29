@@ -22,14 +22,16 @@ public class roleator : MonoBehaviour, interfacedamagehp
        主干线 idle/move/jump/attack/skill 做全连接，任意两点 1 跳可达；
        攻击 1~4 段是 attack 主干下的子干线，用 attacknum 选择，子节点都有回 attack 主干的边；
        hurt / died 是特殊状态，不在主干线里：hurt 播完回主干，died 没有出口。 */
-    public enum RoleAnimState { Idle = 0, Move = 1, Jump = 2, Attack = 3, Skill = 4, Hurt = 5, Die = 6 }
-    [System.NonSerialized] public int animstate = 0;//当前主干线状态
+    public enum RoleAnimState { Idle = 0, Move = 1, Jump = 2, Attack = 3, Skill = 4, Hurt = 5, Die = 6 }//动画器主干线状态(死亡和受击为主干线特殊状态)
+    [System.NonSerialized] public int animstate = 0;//当前主干线状态,后续可删目前测试阶段需要使用判断
 
     /* 设置主干线状态：只写参数，具体走哪条边由控制器里的过渡决定 */
     public void SetAnimState(RoleAnimState s)
     {
-        animstate = (int)s;
+        animstate = (int)s;//虽然enmu内存里存的是整数类型值,但是c#为了严谨，不会让a类型的值付给b类型
         if (animator != null) animator.SetInteger("x", animstate);
+        //字符串在底层需要进行哈希转换消耗性能,后续可以在角色新增变量记录当前字符串通过哈希转换的值，可改为animator.SetInteger(int 哈希值,int 更改值)
+        //;哈希转换(将字符串通过一套数学计算方法转换为一个整数,方便底层快速寻找);哈希冲突:两个不同的字符串有几率会转成同一个哈希值
     }
 
     /* 强制播放特殊状态：参数同步 + 直接播放，绕过过渡图(死亡、受击这类抢占用) */
@@ -44,6 +46,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     /* 按实际情况刷新主干线状态：攻击 > 空中 > 移动 > 待机 */
     public void RefreshAnimTrunk()
     {
+        if (buffmanager.HasTag("DisableAction") == true) return;
         if (isattack) { SetAnimState(RoleAnimState.Attack); return; }
         if (isGrounded == false) { SetAnimState(RoleAnimState.Jump); return; }
         if (ismoving) { SetAnimState(RoleAnimState.Move); return; }
@@ -363,7 +366,12 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 //  print("墙体="+isqiangti);
                 //    qiangtifan();
                 //   isqiangti=Physics2D.o
-        readbuff();//每帧读取buff,进行判断
+        readbuff();//每帧读取buff,进行判断,进行无条件触发buff效果处理，buff消耗处理，buff删除处理
+       
+           
+
+          //  animator.SetBool("stun", stunned);//关闭控制动画
+        
         TestBuffInput();//临时buff测试，正式版本请把 enableBuffTest 设为 false
         if (isGrounded != animator.GetBool("isground"))//如果当前帧与动画里的帧率不一样
         {
@@ -372,8 +380,8 @@ public class roleator : MonoBehaviour, interfacedamagehp
         }
 
         //眩晕/受击状态同步：受击动画的退出条件要用它(眩晕没结束不能回待机)
-        bool stunned = buffmanager.HasTag("DisableAction");//只要还有"禁止一切动作"的buff就保持受击
-        if (animator.GetBool("stun") != stunned) animator.SetBool("stun", stunned);
+       
+
         if(buffmanager.HasTag("DisableAction")==false)//如果是处于正常状态
         {
             if(buffmanager.HasTag("DisableSkill") ==false)//技能释放

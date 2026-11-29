@@ -38,7 +38,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
        动画器里用一个 int 参数 x 表示，取值必须和 group2.controller 里的状态编号一致。
        主干线 guai/guaimove/guaiattackcha 做全连接，任意两点 1 跳可达；
        hurt / died 是特殊状态：hurt 播完回主干，died 没有出口。 */
-    public enum EnemyAnimState { Idle = 0, Move = 1, Attack = 2, Hurt = 3, Die = 4 }
+    public enum EnemyAnimState { Idle = 0, Move = 1, Jump = 2, Attack = 3, Skill = 4, Hurt = 5, Die = 6 }//死亡状态没有出口,只能强制PlayAnim退出,
     [System.NonSerialized] public int animstate = 0;//当前主干线状态
 
     public void SetAnimState(EnemyAnimState s)
@@ -58,7 +58,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     public bool issetdircetion = true;
     public Animator anim;//动画器控制参数
     public LayerMask groundLayer;//地面层
-    public bool isground=false;//检测是否在地面
+    public bool isGrounded=false;//检测是否在地面
     public GameObject attackprefab;
     public float knockbackUntil = 0f;//击退结束时间，这段时间内不接管刚体速度，让冲量自己衰减
 
@@ -108,7 +108,15 @@ public class guaitor : MonoBehaviour, interfacedamagehp
         if (lives)
         { 
             groundcheck();//地面检测
-            readbuff();
+          readbuff(); 
+           
+           
+            if (isGrounded != anim.GetBool("isground"))//如果当前帧与动画里的帧率不一样
+            {
+                anim.SetBool("isground", isGrounded);
+                //  print(isGrounded);
+            }
+
             autoAIAction();//自动操作
             if (issetdircetion) directionfan();//调整方向
         }
@@ -120,7 +128,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
         float boxwidth = 1f;
         float boxheight = sprite.bounds.size.y + 0.5f;//地面检测
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
-        isground = Physics2D.OverlapBox(centert, new Vector2(boxwidth, boxheight), 0f, groundLayer);
+        isGrounded = Physics2D.OverlapBox(centert, new Vector2(boxwidth, boxheight), 0f, groundLayer);
        // print("是否在地面:" + isground);
     }
  
@@ -292,7 +300,7 @@ public class guaitor : MonoBehaviour, interfacedamagehp
     {
         //1. 关掉正在播放的动画，回主干线待机
         if (anim != null) anim.speed = 1f;
-        SetAnimState(EnemyAnimState.Idle);
+        ForcePlayAnim(EnemyAnimState.Hurt,"hurt");//强制进入死亡状态，绕过过渡图
 
         //2. 停掉协程里的动作处理(目前只有攻击冷却 setattack)，停完立刻重新计时；
         //   否则 isattack 再也不会变回 true，打断一次怪物就永远不攻击了
