@@ -6,7 +6,7 @@ using Unity.VisualScripting;
     using UnityEngine;
     using UnityEngine.UI;
 
-public class roleator : MonoBehaviour, interfacedamagehp
+public class roleator : AnimController, interfacedamagehp
 {
     // Start is called before the first frame update
     public int PassAllScene = 0;//游戏通关
@@ -18,40 +18,23 @@ public class roleator : MonoBehaviour, interfacedamagehp
     private bool collectingHitBuffs = false;//正在把附魔的子buff收集进 pendingHitBuffs
 
     /* ===== 主干线状态 =====
-       动画器里用一个 int 参数 x 表示，取值必须和 daiji.controller 里的状态编号一致。
-       主干线 idle/move/jump/attack/skill 做全连接，任意两点 1 跳可达；
-       攻击 1~4 段是 attack 主干下的子干线，用 attacknum 选择，子节点都有回 attack 主干的边；
-       hurt / died 是特殊状态，不在主干线里：hurt 播完回主干，died 没有出口。 */
-    public enum RoleAnimState { Idle = 0, Move = 1, Jump = 2, Attack = 3, Skill = 4, Hurt = 5, Die = 6 }//动画器主干线状态(死亡和受击为主干线特殊状态)
-    [System.NonSerialized] public int animstate = 0;//当前主干线状态,后续可删目前测试阶段需要使用判断
+       AnimState 枚举定义在 AnimController 里，取值和 daiji.controller 的 int 参数 x 一致。
+       播放/变速/强制/过渡/事件全部由基类统一处理，这里只回答"当前该是什么状态"。 */
 
-    /* 设置主干线状态：只写参数，具体走哪条边由控制器里的过渡决定 */
-    public void SetAnimState(RoleAnimState s)
-    {
-        animstate = (int)s;//虽然enmu内存里存的是整数类型值,但是c#为了严谨，不会让a类型的值付给b类型
-        if (animator != null) animator.SetInteger("x", animstate);
-        //字符串在底层需要进行哈希转换消耗性能,后续可以在角色新增变量记录当前字符串通过哈希转换的值，可改为animator.SetInteger(int 哈希值,int 更改值)
-        //;哈希转换(将字符串通过一套数学计算方法转换为一个整数,方便底层快速寻找);哈希冲突:两个不同的字符串有几率会转成同一个哈希值
-    }
+    /* 过渡优先级判断：基类 UpdateAnimTransition 按 死亡>控制>技能>攻击>空中>移动>待机 逐条询问 */
+    protected override bool AnimIsDead() { return live == false; }//死亡后不再切换任何动画
+    protected override bool AnimIsControlled() { return buffmanager != null && buffmanager.HasTag("DisableAction"); }//受击控制中
+    protected override bool AnimIsSkill() { return isCastingSkill; }//施法中
+    protected override bool AnimIsAttacking() { return isattack; }//攻击中
+    protected override bool AnimIsAirborne() { return isGrounded == false; }//空中优先于移动
+    protected override bool AnimWantsMove() { return ismoving; }//可移动
+    /* 攻击是多段动画状态：x=3 时由 attacknum 选到 attack1~4；其余状态只有 1 个动画 */
+    protected override string PosParamName(AnimState s) { return s == AnimState.Attack ? "attacknum" : null; }
 
-    /* 强制播放特殊状态：参数同步 + 直接播放，绕过过渡图(死亡、受击这类抢占用) */
-    public void ForcePlayAnim(RoleAnimState s, string statename)
-    {
-        animstate = (int)s;
-        if (animator == null) return;
-        animator.SetInteger("x", animstate);
-        animator.Play(statename, 0, 0f);
-    }
-
-    /* 按实际情况刷新主干线状态：攻击 > 空中 > 移动 > 待机 */
-    public void RefreshAnimTrunk()
-    {
-        if (buffmanager.HasTag("DisableAction") == true) return;
-        if (isattack) { SetAnimState(RoleAnimState.Attack); return; }
-        if (isGrounded == false) { SetAnimState(RoleAnimState.Jump); return; }
-        if (ismoving) { SetAnimState(RoleAnimState.Move); return; }
-        SetAnimState(RoleAnimState.Idle);
-    }
+    /* 动画事件：AnimEventReceiver 收到 clip 上的 AnimationEvent 后转发到这里 */
+    protected override void OnAttackEffectEvent() { addAttackEffect(); }//产生攻击特效
+    protected override void OnRoleAnimPosEvent(int n) { setroleanimspos(n); }//角色位置偏移
+    protected override void OnRoleAnimPosResetEvent() { Resetroleanimpos(); }//清空位置偏移
     public static roleator activerole;//创建全局静态,方便部分物体调访问角色数据
     public Sprite imagerolehead;//自行调整拖动   角色头像,
     public Sprite imagerolejineng1;//技能1图片
@@ -149,7 +132,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
     public List<ItemUID> EquipmentStats = new List<ItemUID> { null, null, null, null, null, null, null };//装备栏<鞋,头盔，身甲，护臂,宝石,攻击装备>
 
 
-    public Animator animator;                       //动画组件
+    /* animator 字段已上移到 AnimController，Awake 里由 AddAnimListener 自动补全 */
     public Rigidbody2D rb;               // 刚体，用于物理移动和跳跃
     public SpriteRenderer spriteRenderer;  // 用于控制图片翻转
     public BoxCollider2D boxCollider;
@@ -202,10 +185,12 @@ public class roleator : MonoBehaviour, interfacedamagehp
         //  BaseStats();//创建时立马调整基本属性，如果是使用存档,则在创建角色后设置
         if(buffmanager==null)
         buffmanager = new Buffmanager();
+        AddAnimListener();//注册动画事件监听(同时补全 animator / dbanimator 引用)
     }
     private void OnDestroy()
     {
         if (ReferenceEquals(activerole, this)) activerole = null;
+        RemoveAnimListener();//物体被删除时清掉动画事件监听
     }
     public virtual void Start()
     {
@@ -368,12 +353,11 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 //   isqiangti=Physics2D.o
         readbuff();//每帧读取buff,进行判断,进行无条件触发buff效果处理，buff消耗处理，buff删除处理
        
-          //  animator.SetBool("stun", stunned);//关闭控制动画
         
         TestBuffInput();//临时buff测试，正式版本请把 enableBuffTest 设为 false
-        if (isGrounded != animator.GetBool("isground"))//如果当前帧与动画里的帧率不一样
+        if (isGrounded != GetBoolParam("isground"))//如果当前帧与动画里的帧率不一样
         {
-            animator.SetBool("isground", isGrounded);
+            SetBoolParam("isground", isGrounded);
                 //  print(isGrounded);
         }
 
@@ -387,7 +371,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 if (Input.GetKey(KeyCode.I) && TP > 0f)
                 {
                     TP -= Time.deltaTime / 1f * 30f;//每秒消耗30f
-                    animator.SetBool("shift", true);
+                    SetBoolParam("shift", true);
                     xSpeed = 2;
                 //  print("shift = true");
                     kuangTPcode.addfan(TP);
@@ -396,7 +380,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 else //释放I键时调用
                 {
                     xSpeed = 1;//速度回归正常
-                    animator.SetBool("shift", false);
+                    SetBoolParam("shift", false);
                 }
                 if (Input.GetKeyDown(KeyCode.K) && usejineng1())//技能1释放
                 {
@@ -528,7 +512,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
                     // print("跳跃成功");
                     rb.velocity = new Vector2(rb.velocity.x, jumpForce);//设置向上速度
                     isGrounded = false;//改变
-                    animator.SetBool("isground", false);//不在地面
+                    SetBoolParam("isground", false);//不在地面
                 }
             }
             //跳跃检测
@@ -540,7 +524,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
 
         //按键松开处理
 
-        RefreshAnimTrunk();//刷新主干线状态(攻击/空中/移动/待机)
+        UpdateAnimTransition();//刷新主干线状态(攻击/空中/移动/待机)
 
         AutoRestor();//调用自动恢复属性
                      //记录这一帧的判断
@@ -571,10 +555,9 @@ public class roleator : MonoBehaviour, interfacedamagehp
         {
             attackcount = 1;//重置为第一段攻击
         }
-        animator.speed = 1f + AttackspeedBonus;
+        SetAnimSpeed(1f + AttackspeedBonus);
         ismoving = false;
-        animator.SetInteger("attacknum", attackcount);//设置攻击段数：attack主干 -> attackN子节点
-        SetAnimState(RoleAnimState.Attack);//先进入攻击主干，再由 attacknum 选到具体段数
+        PlayAnim(AnimState.Attack, attackcount);//状态=攻击(pos 决定第几段)
 
     }
     public void SpecialenterAttack4()//特殊进入攻击的方式，只有空闲时
@@ -588,10 +571,9 @@ public class roleator : MonoBehaviour, interfacedamagehp
         xSpeed = 0.1f;
         rb.velocity = new Vector2(rb.velocity.x * xSpeed, rb.velocity.y * 0.1f);//攻击触发减速停止 
         attackcount = 4;
-        animator.speed = 1f + AttackspeedBonus;
+        SetAnimSpeed(1f + AttackspeedBonus);
         ismoving = false;
-        animator.SetInteger("attacknum", attackcount);//设置攻击段数：attack主干 -> attackN子节点
-        SetAnimState(RoleAnimState.Attack);//先进入攻击主干，再由 attacknum 选到具体段数
+        PlayAnim(AnimState.Attack, attackcount);//状态=攻击(pos 决定第几段)
     }
     public virtual void movefan()
     {
@@ -933,21 +915,19 @@ public class roleator : MonoBehaviour, interfacedamagehp
             }
         }
 
-        animator.speed = 1;
-        animator.SetInteger("attacknum", 1);//回到第1段，下次攻击从 attack1 开始
+        SetAnimSpeed(1f);
 
         isattack = false;
         xSpeed = 1;//减速系数重设为1
-        RefreshAnimTrunk();//攻击结束，回主干线(待机/移动/跳跃)
+        UpdateAnimTransition();//攻击结束，回主干线(待机/移动/跳跃)
     }
     public void died()
     {
         StopAllCoroutines();//停止所有协程
-        animator.speed = 1f;//复位动画速度，否则死亡动画会按攻速快放/慢放
+        SetAnimSpeed(1f);//复位动画速度，否则死亡动画会按攻速快放/慢放
         ismoving = false;
-        animator.SetBool("shift", false);
-        animator.SetInteger("attacknum", 1);
-        ForcePlayAnim(RoleAnimState.Die, "died");//强制进入死亡状态，绕过过渡图
+        SetBoolParam("shift", false);
+        ForcePlayAnim(AnimState.Die);//强制进入死亡状态，绕过过渡图
 
         /* 刚体和碰撞体全部保留：
            不再把速度清零、不再切成 Kinematic、不再禁用碰撞体。
@@ -982,14 +962,10 @@ public class roleator : MonoBehaviour, interfacedamagehp
        已经产生的攻击特效不做处理，让它自己播完 ===== */
     public void InterruptAction()
     {
-        //1. 关掉正在播放的动画
-        if (animator != null)
-        {
-            animator.speed = 1f;
-            ismoving = false;
-            animator.SetBool("shift", false);
-            animator.SetInteger("attacknum", 1);
-        }
+        //1. 关掉正在播放的动画(受击动画必须能立刻切过去，所以不判断 animator 是否为空)
+        SetAnimSpeed(1f);
+        ismoving = false;
+        SetBoolParam("shift", false);
 
         //2. 停掉协程驱动的位移/攻击处理(冲刺、落地重击)
         if (dashCoroutine != null)
@@ -1003,7 +979,7 @@ public class roleator : MonoBehaviour, interfacedamagehp
         ResetAttack();//走正常收招流程，复位 isattack / attacknum / xSpeed / 位移偏移
 
         //4. 进入受击状态：动画机停在 hurt，等落地且眩晕结束才回待机
-        ForcePlayAnim(RoleAnimState.Hurt, "hurt");
+        ForcePlayAnim(AnimState.Hurt);
     }
 
     /* ===== 击退：先清掉角色自身速度，再按方向施加力速度 ===== */
