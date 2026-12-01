@@ -33,7 +33,7 @@ public class AnimEventReceiver : MonoBehaviour
     public void setroleanimspos(int n)//角色技能参数修改,,
     {
         if (controller != null) { controller.DispatchAnimEvent(AnimEventNames.RoleAnimPos, n); return; }
-        interfacedamagehp.setroleanimspos(n);
+        interfacedamagehp.setroleanimspos(n);//此句执行代表controller为null
     }
     public void Resetroleanimpos()//重置角色动画移动,只有角色使用第二段攻击时才会有hasRolePos==true
     {

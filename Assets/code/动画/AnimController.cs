@@ -33,7 +33,7 @@ using UnityEngine;
 
 /* 主干状态。取值必须和 daiji.controller / group2.controller 里的 int 参数 x 一致。
    死亡和受击是主干线外的特殊状态：受击播完回主干，死亡没有出口。 */
-public enum AnimState
+public enum AnimState //动画主干状态
 {
     Idle = 0,   // 单动画，pos 恒为 0
     Move = 1,   // 单动画
@@ -47,7 +47,7 @@ public enum AnimState
 /* 动画事件名。两种运行时用同一套名字：
      帧动画 —— clip 上的 AnimationEvent 打到 AnimEventReceiver，由它转发进来
      龙骨   —— 龙骨 Pro 里给那一帧加同名事件，走 FRAME_EVENT 回调进来 */
-public static class AnimEventNames
+public static class AnimEventNames//动画触发事件名
 {
     public const string AttackEffect = "attackeffect";   // 产生攻击特效
     public const string SkillEffect = "skilleffect";     // 产生技能特效
@@ -59,11 +59,11 @@ public static class AnimEventNames
 
 public abstract class AnimController : MonoBehaviour
 {
-    [Header("动画运行时（二选一，另一个留空）")]
+  /*动画运行时控制器只有一个*/
     public Animator animator;                      // Unity 帧动画
     public UnityArmatureComponent dbanimator;      // 龙骨骨骼动画
 
-    [Header("强制播放用的状态名（下标 = AnimState，留空则用枚举名）")]
+    /*记录主干状态名,实际动画名:状态只有一个动画时,名字=unityStateNames[当前状态]。状态有多个时,具体动画名=unityStateNames[当前状态]+pos.string*/
     public string[] unityStateNames = new string[]
     {
         "idle", "move", "jump", "attack", "skill", "hurt", "died",
@@ -76,19 +76,20 @@ public abstract class AnimController : MonoBehaviour
        curAnim 是主干状态标量，curAnimPos 是该状态内的动画位置。
        两者一起才唯一确定"现在正在播哪个动画"，所以判重必须两个一起比：
        攻击 1→2 段时主干状态没变(还是 Attack)，只有 pos 变了。 */
-    [NonSerialized] public AnimState curAnim;
-    [NonSerialized] public int curAnimPos;
-    [NonSerialized] public bool hasAnim;
+    [NonSerialized] public AnimState curAnim;//当前主干状态
+    [NonSerialized] public int curAnimPos;//具体状态动画号
+    [NonSerialized] public bool hasAnim;//=true(正在播放);=false(或已经播放完)
 
-    /// <summary>动画监听事件：外部订阅后可以拿到所有动画事件(名字 + 参数)</summary>
-    public event Action<string, int> OnAnimEvent;
+    /*动画监听事件：外部订阅后可以拿到所有动画事件(名字 + 整数参数 + 字符串参数)
+      帧动画侧没有字符串通道，strArg 恒为 null*/
+    public event Action<string, int, string> OnAnimEvent;
 
     // Unity 侧固定参数名
-    private const string ParamState = "x";
+    private const string ParamState = "x";//原生unity动画控制器参数名
     private const float DBFadeTime = 0.05f;//龙骨常规切换的过渡时长
 
-    public bool UseDB { get { return dbanimator != null; } }
-    public bool UseUnity { get { return animator != null; } }
+    public bool UseDB { get { return dbanimator != null; } }//=true(代表使用的是龙骨控制器)
+    public bool UseUnity { get { return animator != null; } }//=true(代表使用的是unity原动画控制器)
 
     // ======================== 1. 指定播放 ========================
 
@@ -98,12 +99,12 @@ public abstract class AnimController : MonoBehaviour
     /// </summary>
     /// <param name="s">主干状态（标量，只表示位置）</param>
     /// <param name="animPos">该状态内的动画位置：单动画状态填 0，多动画状态从 1 开始</param>
-    public void PlayAnim(AnimState s, int animPos = 0)
+    public void PlayAnim(AnimState s, int animPos = 0)//动画播放函数(主干状态,动画pos)
     {
-        animPos = NormalizePos(s, animPos);
-
+        animPos = NormalizePos(s, animPos);//判断动画pos是否合法，防止出现负数情况
         if (hasAnim && curAnim == s && curAnimPos == animPos) return;//已经在播这个，不处理
 
+        /*调整播放缓存*/
         curAnim = s;
         curAnimPos = animPos;
         hasAnim = true;
@@ -211,13 +212,28 @@ public abstract class AnimController : MonoBehaviour
             if (receiver != null) receiver.SetController(null);
         }
     }
+    /* 龙骨帧事件回调：type 恒为 FRAME_EVENT，事件名在 eventObject.name 里，
+       事件参数在 eventObject.data(UserData) 里。
+       龙骨 Pro 里一格事件可以同时带整数和字符串，这里一次全取出来交给统一入口，不做丢弃。 */
+    private void OnDBFrameEvent(string type, EventObject eventObject)//动画事件触发后使用函数
+    {
+        if (eventObject == null || string.IsNullOrEmpty(eventObject.name)) return;
 
+        DragonBones.UserData userData = eventObject.data;//EventObject.data 本身就是 UserData，没有参数时为 null
+        int intArg = (userData != null && userData.ints.Count > 0) ? userData.ints[0] : 0;
+        string strArg = (userData != null && userData.strings.Count > 0) ? userData.strings[0] : null;
+
+        DispatchAnimEvent(eventObject.name, intArg, strArg);//动画事件名 + 整数参数 + 字符串参数
+    }
     // ======================== 7. 事件触发处理 ========================
 
     /// <summary>
     /// 动画事件统一入口。帧动画(经 AnimEventReceiver)和龙骨(经帧事件回调)都汇到这里。
     /// </summary>
-    public void DispatchAnimEvent(string evtName, int arg = 0)
+    /// <param name="evtName">事件名，见 AnimEventNames</param>
+    /// <param name="arg">整数参数：龙骨 userData.ints[0]，帧动画侧没有则为 0</param>
+    /// <param name="strArg">字符串参数：龙骨 userData.strings[0]，帧动画侧没有则为 null</param>
+    public void DispatchAnimEvent(string evtName, int arg = 0, string strArg = null)
     {
         if (string.IsNullOrEmpty(evtName)) return;
 
@@ -234,14 +250,14 @@ public abstract class AnimController : MonoBehaviour
                 return;
         }
 
-        if (OnAnimEvent != null) OnAnimEvent(evtName, arg);
+        if (OnAnimEvent != null) OnAnimEvent(evtName, arg, strArg);
     }
 
     // 子类按需重写；默认什么都不做
-    protected virtual void OnAttackEffectEvent() { }
-    protected virtual void OnSkillEffectEvent() { }
-    protected virtual void OnAttackEndEvent() { }
-    protected virtual void OnMoveStepEvent() { }
+    protected virtual void OnAttackEffectEvent() { }//攻击特效产生
+    protected virtual void OnSkillEffectEvent() { }//技能特效产生
+    protected virtual void OnAttackEndEvent() { }//攻击冷却函数
+    protected virtual void OnMoveStepEvent() { }//
     protected virtual void OnRoleAnimPosEvent(int n) { }
     protected virtual void OnRoleAnimPosResetEvent() { }
 
@@ -252,10 +268,10 @@ public abstract class AnimController : MonoBehaviour
     /// 返回空 = 该状态只有 1 个动画，pos 恒为 0；返回参数名 = 多动画状态，pos 从 1 开始。
     /// 控制器的参数各不相同，所以由子类回答，不做全局配置。
     /// </summary>
-    protected virtual string PosParamName(AnimState s) { return null; }
+    protected virtual string PosParamName(AnimState s) { return null; }//具体使用者里实现,如果该主干状态对于当前使用者没有多个动画就返回null,
 
     /// <summary>该状态是否有多段动画</summary>
-    public bool HasAnimPos(AnimState s)
+    public bool HasAnimPos(AnimState s)//该
     {
         return !string.IsNullOrEmpty(PosParamName(s));
     }
@@ -264,32 +280,32 @@ public abstract class AnimController : MonoBehaviour
        单动画状态一律归 0，多动画状态不允许小于 1(位置从 1 开始) */
     private int NormalizePos(AnimState s, int animPos)
     {
-        if (!HasAnimPos(s)) return 0;
+        if (!HasAnimPos(s)) return 0;//判断该类型是否有多端函数
         return animPos < 1 ? 1 : animPos;
     }
 
     // ======================== 内部实现：只在这里碰运行时 ========================
 
-    private void PlayUnity(AnimState s, int animPos, bool force)
+    private void PlayUnity(AnimState s, int animPos, bool force)//(动画主干状态,动画pos,是否强制执行),unity处理
     {
         animator.SetInteger(ParamState, (int)s);//主干状态 -> x
 
         // 多动画状态：位置写到该状态自己的参数里(x 保持不变，由子链选到具体动画)
-        string posParam = PosParamName(s);
+        string posParam = PosParamName(s);//根据类型获取unity动画参数名
         if (!string.IsNullOrEmpty(posParam)) animator.SetInteger(posParam, animPos);
 
         // 非强制时只写参数，具体走哪条边交给控制器里的过渡，自然过渡
         if (!force) return;
 
-        string stateName = StateName(unityStateNames, s, 0);
+        string stateName = StateName(unityStateNames, s, 0);//获取动画名,一般强制只有单状态
         if (!string.IsNullOrEmpty(stateName)) animator.Play(stateName, 0, 0f);//绕过过渡图直接播
     }
 
-    private void PlayDB(AnimState s, int animPos, bool force)
+    private void PlayDB(AnimState s, int animPos, bool force)//(动画主干状态,动画pos,是否强制执行),龙骨动画器处理
     {
         if (dbanimator.animation == null) return;
 
-        string animName = StateName(dbAnimNames, s, animPos);
+        string animName = StateName(dbAnimNames, s, animPos);//动画文件名
         if (string.IsNullOrEmpty(animName)) return;
 
         if (force) dbanimator.animation.Play(animName, -1);//直接播，不淡入
@@ -298,31 +314,27 @@ public abstract class AnimController : MonoBehaviour
 
     /* 取动画名：单动画状态直接用表里的名字；
        多动画状态在名字后面拼上位置(attack + 2 -> attack2)，龙骨侧按这个约定命名即可 */
-    private static string StateName(string[] table, AnimState s, int animPos)
+    private static string StateName(string[] table, AnimState s, int animPos)//后续可以继承,重新;使用case语句直接赋予字符串减少性能开支
     {
-        int i = (int)s;
+        int i = (int)s;//强制类型转换
         string baseName = (table != null && i >= 0 && i < table.Length && !string.IsNullOrEmpty(table[i]))
-                          ? table[i] : s.ToString();
+                          ? table[i] : s.ToString();//多次检测，防止动画主干状态与实际拥有状态不一样
         return animPos > 0 ? baseName + animPos : baseName;
     }
 
     // 龙骨帧事件回调：type 恒为 FRAME_EVENT，事件名在 eventObject.name 里
-    private void OnDBFrameEvent(string type, EventObject eventObject)
-    {
-        if (eventObject == null) return;
-        DispatchAnimEvent(eventObject.name);
-    }
+    
 
     // ======================== Unity 帧动画专用参数 ========================
     /* isground / shift 这类只能在 Unity 控制器里存在的布尔参数，走这两个封装，
        换成龙骨时自然变成空操作，不用改调用处。 */
 
-    protected void SetBoolParam(string param, bool value)
+    protected void SetBoolParam(string param, bool value)//考虑 到unity动画器里还有动画参数调整(跳跃，地面参数,shift)
     {
         if (animator != null) animator.SetBool(param, value);
     }
 
-    protected bool GetBoolParam(string param)
+    protected bool GetBoolParam(string param)//获取值判断
     {
         return animator != null && animator.GetBool(param);
     }
