@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f993ad882216ab340ac41dc2afb1462f, type: 3}
+  m_Name: NewProject_Data
+  m_EditorClassIdentifier: 
+  dataName: NewProject
+  dragonBonesJSON: {fileID: 4900000, guid: 374eed20826091244a24ad0f4288e256, type: 3}
+  textureAtlas:
+  - textureAtlasJSON: {fileID: 4900000, guid: f857556a1c7153440919c67484ab657a, type: 3}
+    texture: {fileID: 2800000, guid: a7691bf7591c8d744aed002390b2eb67, type: 3}
+    material: {fileID: 2100000, guid: b88b292dfc7d85948a26c3c78454933b, type: 2}
+    uiMaterial: {fileID: 0}
