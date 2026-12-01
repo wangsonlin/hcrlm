@@ -199,13 +199,13 @@ public abstract class AnimController : MonoBehaviour
     /// <summary>清除动画事件监听，物体被删除时(OnDestroy)调用</summary>
     public void RemoveAnimListener()
     {
-        if (UseDB)
+        if (UseDB)//龙骨控制器部位
         {
             dbanimator.RemoveDBEventListener(EventObject.FRAME_EVENT, OnDBFrameEvent);
             return;
         }
 
-        if (UseUnity)
+        if (UseUnity)//unity自带控制器
         {
             AnimEventReceiver receiver = GetComponentInChildren<AnimEventReceiver>(true);
             if (receiver != null) receiver.SetController(null);
