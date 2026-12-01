@@ -368,8 +368,6 @@ public class roleator : MonoBehaviour, interfacedamagehp
                 //   isqiangti=Physics2D.o
         readbuff();//每帧读取buff,进行判断,进行无条件触发buff效果处理，buff消耗处理，buff删除处理
        
-           
-
           //  animator.SetBool("stun", stunned);//关闭控制动画
         
         TestBuffInput();//临时buff测试，正式版本请把 enableBuffTest 设为 false
