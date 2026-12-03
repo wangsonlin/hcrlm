@@ -63,5 +63,5 @@ MonoBehaviour:
       EnemyLevel: 1
       Enemynum: 1
       enemySpawns:
-      - gameObject: {fileID: 3762820334080112534, guid: 44108392f86af46488a4d7ac609f0c41, type: 3}
+      - gameObject: {fileID: 1483677684919858586, guid: 8a803ba83607fa041895bd33b32c7207, type: 3}
         spawn: {x: 60, y: 3, z: 0}
