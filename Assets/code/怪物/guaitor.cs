@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using Unity.VisualScripting;
 using UnityEngine;
 
 public class guaitor : AnimController, interfacedamagehp
@@ -17,7 +18,7 @@ public class guaitor : AnimController, interfacedamagehp
     public float attackeffectanimtime;//攻击特效动画播放时间
     public float nextattacktime = 1f;//攻击后的冷却
     public float Attack=60f;//基础伤害
-    public SpriteRenderer sprite;
+    /* SpriteRenderer 已上移到 AnimController（名称为 spriteRenderer），龙骨下为空 */
    public bool leftdirection;//动画默认方向为向右
    public Vector2 startposition;//记录出生点，初始化时获取
     public TP hpcode;
@@ -45,6 +46,29 @@ public class guaitor : AnimController, interfacedamagehp
     protected override bool AnimIsAttacking() { return curAnim == AnimState.Attack; }//攻击动画还没收尾
     protected override bool AnimWantsMove() { return wantsMove; }//本帧是否要移动，由 autoAIAction 提前算好
     protected override void OnAttackEffectEvent() { addAttackEffect(); }//产生攻击特效(子弹类在子类里重写 addAttackEffect)
+    protected override void OnAttackEndEvent() { StartCoroutine(DelayResetAttack()); }//restattack：攻击动画播完，重置攻击冷却
+
+    /* 龙骨是在自己的动画更新循环里回调帧事件的，如果在这里直接 ResetAttack()，
+       里面 PlayAnim 会再改一次动画状态，等于在遍历动画的过程中改动画。
+       所以延后一帧，等这一轮龙骨更新结束再重置。 */
+    IEnumerator DelayResetAttack()
+    {
+        yield return null;//等一帧，等这一轮龙骨更新结束
+        if (lives == false) yield break;//已经死了，不用收招
+        if (AnimIsControlled()) yield break;//受击控制中，交给 InterruptAction 处理
+        if (curAnim != AnimState.Attack) yield break;//状态已经被别的动作顶掉，不覆盖它
+        ResetAttack();
+    }
+
+    /* 攻击是多段动画状态：x=3 时由 attacknum 选到 attack1~4(龙骨侧是 attack+pos)。
+       其它主干状态都只有 1 个动画，pos 恒为 0。 */
+    protected override string PosParamName(AnimState s) { return s == AnimState.Attack ? "attacknum" : null; }
+
+    /* ===== 连击 =====
+       combocount 记录当前连击数：0 = 还没攻击过，1..MaxCombo 表示第几段。
+       攻击动画按它去选具体那一段，其余主干状态一律传 0。 */
+    public int combocount = 0;//当前连击数
+    public int MaxCombo = 1;//最大连击数：普通怪只有一段，boss 后续动画没做也先设 1
 
     private bool wantsMove = false;//本帧 automovecheck 的结果，避免一帧内重复做物理检测
 
@@ -96,13 +120,14 @@ public class guaitor : AnimController, interfacedamagehp
         startposition = new Vector2(transform.position.x, transform.position.y);
         dietime = 1f;//死亡时间设置为1秒，根据死亡动画播放时间进行设置
         leftdirection = false;//设置默认方向为右
-        sprite = GetComponent<SpriteRenderer>();
+        spriteRenderer = GetComponent<SpriteRenderer>();//龙骨下为空，走基类的龙骨分支
         rb = GetComponent<Rigidbody2D>();
         //animator 由基类 AddAnimListener 自动补全
         movespeed = 2f;
         xspeed = 1f;
         movelong = 2.5f;
         isattack = true;
+        Invoke("RefreshVisualSize", 0.05f);//龙骨网格生成后再取一次视觉宽高
     }
 
     // Update is called once per frame
@@ -126,10 +151,16 @@ public class guaitor : AnimController, interfacedamagehp
         //  Physics2D.OverlapBox(centert, new Vector2(w, h), 0, groundLayer);
        
     }
+    public void OnDestroy()
+    {
+        if (GameData.gamedata != null)//出现情况:结束游戏时，gamedata物体可能会先一步删除
+            GameData.gamedata.clearguaitor();//删除怪物的索引少一个
+        RemoveAnimListener();//物体被删除时清掉动画事件监听
+    }
     public void groundcheck()
     {
         float boxwidth = 1f;
-        float boxheight = sprite.bounds.size.y + 0.5f;//地面检测
+        float boxheight = GetVisualHeight() + 0.5f;//地面检测
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
         isGrounded = Physics2D.OverlapBox(centert, new Vector2(boxwidth, boxheight), 0f, groundLayer);
        // print("是否在地面:" + isground);
@@ -144,7 +175,7 @@ public class guaitor : AnimController, interfacedamagehp
         if (buffmanager.HasTag("DisableMove")) return false;//如果有禁止移动标签
 
         float boxwidth = 20f;
-        float boxheight = sprite.bounds.size.y + 0.5f;
+        float boxheight = GetVisualHeight() + 0.5f;
         float sizeoffest = 0f;
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
         Collider2D[] hits = Physics2D.OverlapBoxAll(centert, new Vector2(boxwidth, boxheight), sizeoffest, dir);
@@ -174,7 +205,7 @@ public class guaitor : AnimController, interfacedamagehp
     public void directionfan()
     {
 
-        sprite.flipX = leftdirection;
+        SetFlip(leftdirection);//帧动画翻精灵，龙骨翻骨架
     }
     public virtual bool attackcheck()//检测能否在攻击
     {
@@ -182,7 +213,7 @@ public class guaitor : AnimController, interfacedamagehp
         
 
         float boxwidth = 2f;
-        float boxheifht = sprite.bounds.size.y;
+        float boxheifht = GetVisualHeight();
         float sizeoffest = 0f;
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
         Collider2D[] hits = Physics2D.OverlapBoxAll(centert, new Vector2(boxwidth, boxheifht), sizeoffest, dir);
@@ -215,7 +246,9 @@ public class guaitor : AnimController, interfacedamagehp
                 isattack = false;
                 issetdircetion = false;//将方向固定不允许调整方向
                 xspeed = 0.1f;
-                PlayAnim(AnimState.Attack);//主干线：进入攻击，特效由动画事件产生
+                combocount++;//连击数+1
+                if (combocount > MaxCombo || combocount < 1) combocount = 1;//超过最大连击回到第一段
+                PlayAnim(AnimState.Attack, combocount);//主干线：进入攻击第 combocount 段
             }
             return;//攻击范围内不接管移动，保持原行为
         }
@@ -244,12 +277,6 @@ public class guaitor : AnimController, interfacedamagehp
         //如果怪能产生子物体则重新考率
        
         Destroy(gameObject, dietime);//死亡动画播放完后删除自己
-    }
-    public void OnDestroy()
-    {
-        if(GameData.gamedata!=null)//出现情况:结束游戏时，gamedata物体可能会先一步删除
-         GameData.gamedata.clearguaitor();//删除怪物的索引少一个
-        RemoveAnimListener();//物体被删除时清掉动画事件监听
     }
     public void ResetAttack()//设置攻击
     {
@@ -310,6 +337,7 @@ public class guaitor : AnimController, interfacedamagehp
 
         //3. 复位状态
         xspeed = 1f;//减速系数复位
+        combocount = 0;//连击归零，下次从第一段开始
         issetdircetion = true;//允许重新调整朝向
     }
 
@@ -612,7 +640,7 @@ public class guaitor : AnimController, interfacedamagehp
         for (int idx = 0; idx < enchant.sonbuff.Count; idx++)
             targetcode.addbuff(enchant.sonbuff[idx].CloneBuff());//每个目标一份独立副本，状态互不影响
     }
-
+    
     /* ===== 结束判定：返回 true 表示已结束并已从列表移除 ===== */
     public bool checkbuffEndtype(Buff buff)
     {

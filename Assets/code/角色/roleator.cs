@@ -134,7 +134,7 @@ public class roleator : AnimController, interfacedamagehp
 
     /* animator 字段已上移到 AnimController，Awake 里由 AddAnimListener 自动补全 */
     public Rigidbody2D rb;               // 刚体，用于物理移动和跳跃
-    public SpriteRenderer spriteRenderer;  // 用于控制图片翻转
+    /* SpriteRenderer 已上移到 AnimController，Awake 里用 GetComponentInChildren 补全 */
     public BoxCollider2D boxCollider;
     public GameObject attackEffectPrefab; // 攻击特效预制体
     public GameObject attackjinengPrefab;//技能1预制体
@@ -219,6 +219,7 @@ public class roleator : AnimController, interfacedamagehp
         imageroleheadcode.textcode.setname("等级:" + Level.ToString());
         //在创建预制体后手动设置
         setworry();//角色设置报错提醒
+        RefreshVisualSize();//初始化时取一次视觉宽高，之后直接读缓存
     }
    
     public void Actualstats()//获得的数值=真实数值*加成
@@ -645,8 +646,8 @@ public class roleator : AnimController, interfacedamagehp
         isGrounded = Physics2D.OverlapBox(centert, new Vector2(w, h), 0, groundLayer);//地面检测
 
         float fboxw = 0.15f;//检测盒子宽
-        float fboxh = spriteRenderer.bounds.size.y * 0.7f;//检测盒子高
-        float sideoffset = spriteRenderer.size.x * 0.5f + 0.05f;//左右检测偏移量,物体宽大小的一半在稍微偏一点
+        float fboxh = GetVisualHeight() * 0.7f;//检测盒子高
+        float sideoffset = GetVisualWidth() * 0.5f + 0.05f;//左右检测偏移量,物体宽大小的一半在稍微偏一点
 
 
         //左右检测是否有墙体障碍物碰撞体类型
@@ -671,7 +672,7 @@ public class roleator : AnimController, interfacedamagehp
     public void FlipCharacter(bool direction)//人物模型反转
     {
 
-        spriteRenderer.flipX = direction;   // 翻转，让朝左的图片显示为朝右
+        SetFlip(direction);//翻转：帧动画翻精灵，龙骨翻骨架
 
 
         // 如果 horizontal == 0，不改变 flipX，角色保持最后的方向
@@ -935,7 +936,7 @@ public class roleator : AnimController, interfacedamagehp
            并且继续和地面/墙碰撞；尸体也不再接收新的击退力(见 AttackEffect.check)。 */
         print("玩家死亡");
     }
-
+    
     /*角色动画事件控制函数*/
 
     // Start is called before the first frame update

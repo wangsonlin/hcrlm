@@ -19,7 +19,7 @@ public class group2 : guaitor, interfacedamagehp
     {
         //攻击检测框，包含自身
         float boxwidth =2f;
-        float boxheifht = sprite.bounds.size.y;
+        float boxheifht = GetVisualHeight();
         float sizeoffest = 0f;
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
         Collider2D[] hits = Physics2D.OverlapBoxAll(centert, new Vector2(boxwidth, boxheifht), sizeoffest, dir);
@@ -44,8 +44,8 @@ public class group2 : guaitor, interfacedamagehp
         Vector3 spawnpos = transform.position + new Vector3(leftdirection ? -1.6f : 1.6f, 0.05f, 0f);
         //实例化特效
         GameObject effect = EffectManager.Instance.effectinstan(attackprefab,gameObject,spawnpos,leftdirection,
-            Attack,friend,dir,1,0
-            ,pendingHitBuffs,Vector3.zero,0f);//把本次攻击攒下的buff交给特效(怪物攻击暂不带击退)
+            Attack,friend,dir, 1 + AttackspeedBonus, combocount
+            , pendingHitBuffs,Vector3.zero,0f);//把本次攻击攒下的buff交给特效(怪物攻击暂不带击退)
 
         // attackcode.check();//调用攻击特效检测
        

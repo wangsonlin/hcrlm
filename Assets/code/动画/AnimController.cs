@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DragonBones;
 using UnityEngine;
 
@@ -49,10 +50,11 @@ public enum AnimState //动画主干状态
      龙骨   —— 龙骨 Pro 里给那一帧加同名事件，走 FRAME_EVENT 回调进来 */
 public static class AnimEventNames//动画触发事件名
 {
-    public const string AttackEffect = "attackeffect";   // 产生攻击特效
+    public const string AttackEffect = "addattackeffect"; // 产生攻击特效
     public const string SkillEffect = "skilleffect";     // 产生技能特效
-    public const string AttackEnd = "attackend";         // 攻击收尾：重置冷却/恢复方向
+    public const string AttackEnd = "restattack";        // 攻击收尾：重置攻击冷却/恢复方向
     public const string MoveStep = "movestep";           // 移动拖尾/脚步
+    public const string DieEnd = "died";                 // 死亡动画播完
     public const string RoleAnimPos = "roleanimpos";     // 角色位置偏移(参数为偏移索引)
     public const string RoleAnimPosReset = "roleanimposreset"; // 清空位置偏移
 }
@@ -62,6 +64,7 @@ public abstract class AnimController : MonoBehaviour
   /*动画运行时控制器只有一个*/
     public Animator animator;                      // Unity 帧动画
     public UnityArmatureComponent dbanimator;      // 龙骨骨骼动画
+    public SpriteRenderer spriteRenderer;          // 帧动画的精灵：负责左右翻转和尺寸（龙骨下为空）
 
     /*记录主干状态名,实际动画名:状态只有一个动画时,名字=unityStateNames[当前状态]。状态有多个时,具体动画名=unityStateNames[当前状态]+pos.string*/
     public string[] unityStateNames = new string[]
@@ -79,6 +82,12 @@ public abstract class AnimController : MonoBehaviour
     [NonSerialized] public AnimState curAnim;//当前主干状态
     [NonSerialized] public int curAnimPos;//具体状态动画号
     [NonSerialized] public bool hasAnim;//=true(正在播放);=false(或已经播放完)
+
+    /* ===== 视觉尺寸缓存 =====
+       每次要用宽高都去取一次组件包围盒太贵，所以取一次存起来，之后直接读。
+       2D 游戏，z 恒为 0。初始化时刷新一次；体型被buff改变后再刷新一次。
+       外部只能通过 GetVisualWidth / GetVisualHeight 读，不能直接改。 */
+    private Vector3 size;
 
     /*动画监听事件：外部订阅后可以拿到所有动画事件(名字 + 整数参数 + 字符串参数)
       帧动画侧没有字符串通道，strArg 恒为 null*/
@@ -152,7 +161,7 @@ public abstract class AnimController : MonoBehaviour
     /// 所以这里只负责不打断它们，直接返回，不再重复播放。真正要主动切的是移动和待机。</para>
     /// <para>子类可以重写，走自己的一套优先级。</para>
     /// </summary>
-    public virtual void UpdateAnimTransition()
+    public virtual void UpdateAnimTransition()//每帧刷新
     {
         if (AnimIsDead()) return;
         if (AnimIsControlled()) return;//受击控制中：等控制buff结束
@@ -243,6 +252,7 @@ public abstract class AnimController : MonoBehaviour
             case AnimEventNames.SkillEffect: OnSkillEffectEvent(); break;
             case AnimEventNames.AttackEnd: OnAttackEndEvent(); break;
             case AnimEventNames.MoveStep: OnMoveStepEvent(); break;
+            case AnimEventNames.DieEnd: OnDieAnimEndEvent(); break;
             case AnimEventNames.RoleAnimPos: OnRoleAnimPosEvent(arg); break;
             case AnimEventNames.RoleAnimPosReset: OnRoleAnimPosResetEvent(); break;
             default:
@@ -258,6 +268,7 @@ public abstract class AnimController : MonoBehaviour
     protected virtual void OnSkillEffectEvent() { }//技能特效产生
     protected virtual void OnAttackEndEvent() { }//攻击冷却函数
     protected virtual void OnMoveStepEvent() { }//
+    protected virtual void OnDieAnimEndEvent() { }//死亡动画播完
     protected virtual void OnRoleAnimPosEvent(int n) { }
     protected virtual void OnRoleAnimPosResetEvent() { }
 
@@ -284,6 +295,57 @@ public abstract class AnimController : MonoBehaviour
         return animPos < 1 ? 1 : animPos;
     }
 
+    // ======================== 视觉尺寸与翻转 ========================
+
+    /// <summary>
+    /// 刷新视觉尺寸：按当前动画运行时取一次宽高，存进 size。
+    /// <para>角色初始化时调用一次；因为某种 buff 变大/变小之后，再调用一次。</para>
+    /// <para>平时不要每帧调，读 GetVisualWidth/GetVisualHeight 就是读缓存。</para>
+    /// </summary>
+    public void RefreshVisualSize()
+    {
+        size = Vector3.zero;
+
+        if (UseDB)//龙骨：把所有槽位的渲染包围盒合并成一个区域
+        {
+            Renderer[] renderers = dbanimator.GetComponentsInChildren<Renderer>(true);
+            if (renderers == null || renderers.Length == 0) return;
+
+            Bounds bounds = default(Bounds);
+            bool got = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] == null) continue;
+                if (!got) { bounds = renderers[i].bounds; got = true; }
+                else bounds.Encapsulate(renderers[i].bounds);
+            }
+            if (got) size = new Vector3(bounds.size.x, bounds.size.y, 0f);//2d游戏z恒为0
+            return;
+        }
+
+        if (UseUnity && spriteRenderer != null)//帧动画：直接取精灵的世界包围盒
+        {
+            size = new Vector3(spriteRenderer.bounds.size.x, spriteRenderer.bounds.size.y, 0f);
+        }
+    }
+
+    /// <summary>视觉宽度(2d的x)。需要先调过 RefreshVisualSize</summary>
+    public float GetVisualWidth() { return size.x; }
+
+    /// <summary>视觉高度(2d的y)。需要先调过 RefreshVisualSize</summary>
+    public float GetVisualHeight() { return size.y; }
+
+    /// <summary>左右翻转：帧动画翻精灵，龙骨翻骨架。true = 朝左</summary>
+    public void SetFlip(bool left)
+    {
+        if (UseDB)
+        {
+            if (dbanimator.armature != null) dbanimator.armature.flipX = left;
+            return;
+        }
+        if (spriteRenderer != null) spriteRenderer.flipX = left;
+    }
+
     // ======================== 内部实现：只在这里碰运行时 ========================
 
     private void PlayUnity(AnimState s, int animPos, bool force)//(动画主干状态,动画pos,是否强制执行),unity处理
@@ -292,13 +354,41 @@ public abstract class AnimController : MonoBehaviour
 
         // 多动画状态：位置写到该状态自己的参数里(x 保持不变，由子链选到具体动画)
         string posParam = PosParamName(s);//根据类型获取unity动画参数名
-        if (!string.IsNullOrEmpty(posParam)) animator.SetInteger(posParam, animPos);
+        /* 控制器里没有这个参数就跳过：怪物的 group2.controller 没有 attacknum，
+           而同一套代码还要给有 attacknum 的角色用，所以按控制器实际参数判断 */
+        if (!string.IsNullOrEmpty(posParam) && HasIntParam(posParam)) animator.SetInteger(posParam, animPos);
 
         // 非强制时只写参数，具体走哪条边交给控制器里的过渡，自然过渡
         if (!force) return;
 
         string stateName = StateName(unityStateNames, s, 0);//获取动画名,一般强制只有单状态
         if (!string.IsNullOrEmpty(stateName)) animator.Play(stateName, 0, 0f);//绕过过渡图直接播
+    }
+
+    /* 查这个控制器里到底有没有某个 int 参数。
+       各控制器的参数不完全一样(角色有 attacknum，怪物没有)，写一个不存在的参数会报错，
+       所以先问一次。结果缓存起来，参数列表为空时会重新扫一遍(控制器的赋值时机可能晚于 Awake)。 */
+    private HashSet<string> intParams;
+
+    private bool HasIntParam(string param)
+    {
+        if (animator == null) return false;
+
+        if (intParams == null || intParams.Count == 0)
+        {
+            intParams = new HashSet<string>();
+            AnimatorControllerParameter[] ps = animator.parameters;
+            if (ps != null)
+            {
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    if (ps[i] != null && ps[i].type == AnimatorControllerParameterType.Int)
+                        intParams.Add(ps[i].name);
+                }
+            }
+        }
+
+        return intParams.Contains(param);
     }
 
     private void PlayDB(AnimState s, int animPos, bool force)//(动画主干状态,动画pos,是否强制执行),龙骨动画器处理
