@@ -51,7 +51,7 @@ public class guaitor : AnimController, interfacedamagehp
     /* 龙骨是在自己的动画更新循环里回调帧事件的，如果在这里直接 ResetAttack()，
        里面 PlayAnim 会再改一次动画状态，等于在遍历动画的过程中改动画。
        所以延后一帧，等这一轮龙骨更新结束再重置。 */
-    IEnumerator DelayResetAttack()
+    IEnumerator DelayResetAttack()//攻击结束设置
     {
         yield return null;//等一帧，等这一轮龙骨更新结束
         if (lives == false) yield break;//已经死了，不用收招
@@ -73,7 +73,7 @@ public class guaitor : AnimController, interfacedamagehp
     private bool wantsMove = false;//本帧 automovecheck 的结果，避免一帧内重复做物理检测
 
     /* 怪物自己的优先级：攻击在 autoAIAction 的触发点播放，这里只负责回主干 */
-    public override void UpdateAnimTransition()
+    public override void UpdateAnimTransition()//每帧动画刷新处理
     {
         if (AnimIsDead()) return;
         if (AnimIsControlled()) return;
@@ -127,7 +127,7 @@ public class guaitor : AnimController, interfacedamagehp
         xspeed = 1f;
         movelong = 2.5f;
         isattack = true;
-        Invoke("RefreshVisualSize", 0.05f);//龙骨网格生成后再取一次视觉宽高
+        Invoke("RefreshVisualSize", 0.05f);//在0.05f秒后调用名字为RefreshVisualSize的函数;龙骨网格生成后再取一次视觉宽高,防止龙骨网格还未生成时获取出错
     }
 
     // Update is called once per frame
@@ -202,18 +202,18 @@ public class guaitor : AnimController, interfacedamagehp
 
         return true;
     }
-    public void directionfan()
+    public void directionfan()//方向调整
     {
 
         SetFlip(leftdirection);//帧动画翻精灵，龙骨翻骨架
     }
-    public virtual bool attackcheck()//检测能否在攻击
+    public virtual bool attackcheck()//检测能否在攻击范围
     {
         //攻击检测框，包含自身
         
 
         float boxwidth = 2f;
-        float boxheifht = GetVisualHeight();
+        float boxheifht = GetVisualHeight();//获取高度
         float sizeoffest = 0f;
         Vector2 centert = new Vector2(transform.position.x, transform.position.y);
         Collider2D[] hits = Physics2D.OverlapBoxAll(centert, new Vector2(boxwidth, boxheifht), sizeoffest, dir);
@@ -234,7 +234,7 @@ public class guaitor : AnimController, interfacedamagehp
         if (AnimIsControlled()) return;//禁止一切形式的动作 / 击退期间不接管速度
 
         /*【触发】攻击：条件满足时在这里立刻播放动画，过渡函数不负责它*/
-        if (attackcheck() && buffmanager.HasTag("DisableAttack")==false)//攻击检查
+        if (attackcheck() && buffmanager.HasTag("DisableAttack")==false)//攻击范围检查为true且没有控制标签
         {
             if (isattack)
             {
@@ -243,7 +243,7 @@ public class guaitor : AnimController, interfacedamagehp
                 //【即时型事件】攻击时：标了 effectToTarget 的附魔子buff会被收进 pendingHitBuffs
                 DispatchBuffEvent(BuffTriggerType.OnAttack, 0f, gameObject);
 
-                isattack = false;
+                isattack = false;//将攻击设置为false，代表此时正在攻击
                 issetdircetion = false;//将方向固定不允许调整方向
                 xspeed = 0.1f;
                 combocount++;//连击数+1
@@ -256,19 +256,19 @@ public class guaitor : AnimController, interfacedamagehp
         wantsMove = automovecheck();//检查能否移动(顺带算出朝向，一帧只算一次)
         UpdateAnimTransition();//回主干线：移动 / 待机
 
-        if (curAnim == AnimState.Move)
+        if (curAnim == AnimState.Move)//如果当前状态为移动状态，加一个速度
         {
             rb.velocity = new Vector2(xspeed * movespeed*(1+MovespeedBonus) * (leftdirection ? -1 : 1), rb.velocity.y);
             print("追击");
         }
     }
-    public virtual void addAttackEffect()//1.6f,0.05f
+    public virtual void addAttackEffect()//攻击特效产生;子类继承具体实现
     {
 
         
 
     }
-    public void changedirection()
+    public void changedirection()//后续可考虑删除
     {
 
     }
@@ -326,7 +326,7 @@ public class guaitor : AnimController, interfacedamagehp
     public void InterruptAction()
     {
         //1. 关掉正在播放的动画，回主干线待机
-        SetAnimSpeed(1f);
+        SetAnimSpeed(1f);//防止动画播放过快
         ForcePlayAnim(AnimState.Hurt);//强制进入受击状态，绕过过渡图
 
         //2. 停掉协程里的动作处理(目前只有攻击冷却 setattack)，停完立刻重新计时；
@@ -397,7 +397,7 @@ public class guaitor : AnimController, interfacedamagehp
             attacker.GetComponent<interfacedamagehp>().addgold(Gold);//给予金币
             
             died();//设置死亡参数
-            delectplant();//死亡动画后删除,如果立刻删除后触发不了吸血效果
+            delectplant();//死亡动画后删除,如果立刻删除后触发不了吸血效果(可以考虑后续在动画事件触发调用)
         }
         else
         hp -= damage;//扣血

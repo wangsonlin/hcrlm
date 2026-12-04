@@ -161,7 +161,7 @@ public abstract class AnimController : MonoBehaviour
     /// 所以这里只负责不打断它们，直接返回，不再重复播放。真正要主动切的是移动和待机。</para>
     /// <para>子类可以重写，走自己的一套优先级。</para>
     /// </summary>
-    public virtual void UpdateAnimTransition()//每帧刷新
+    public virtual void UpdateAnimTransition()//刷新动画播放状态
     {
         if (AnimIsDead()) return;
         if (AnimIsControlled()) return;//受击控制中：等控制buff结束
