@@ -8,13 +8,28 @@ using UnityEngine;
 
 public class NetworkManager : MonoBehaviour
 {
-    // Start is called before the first frame update
     public static NetworkManager networkManager;
+
+    [Header("服务器地址")]
+    public string serverIp = "127.0.0.1";
+    public int serverPort = 8888;
+
     private TcpClient client;
     private NetworkStream stream;
-    /*ConcurrentQueue和普通队列的区别:避免同一时间同时对内存读写冲突，入队由操作系统分配顺序，出队按先进先出*/
-    private ConcurrentQueue<NetPacket> SeverMessage = new ConcurrentQueue<NetPacket>();//服务器消息队列，等 Update 在主线程消费
-    private volatile bool isConnected = false;//连接是否还活着，接收循环结束时置回 false
+
+    /* 普通业务包：后台线程收到后入队，等 Update 在主线程消费 */
+    private ConcurrentQueue<NetPacket> serverMessages = new ConcurrentQueue<NetPacket>();
+
+    /* 请求-响应配对表：时间同步这类"发出去再等回包"的走这里。
+       接收线程收到包时直接把等待者唤醒，不进队列，避免多等一帧。 */
+    private ConcurrentDictionary<Opcode, TaskCompletionSource<NetPacket>> pending =
+        new ConcurrentDictionary<Opcode, TaskCompletionSource<NetPacket>>();
+
+    private volatile bool isConnected = false;//连接是否还活着
+    public bool IsConnected { get { return isConnected; } }
+
+    /// <summary>连接建立时触发（ServerTime 订阅它来启动时间同步）</summary>
+    public event Action OnConnected;
 
     private void Awake()
     {
@@ -27,6 +42,9 @@ public class NetworkManager : MonoBehaviour
         {
             Destroy(gameObject);
         }
+
+        //没手动挂 ServerTime 就自动补一个，省得忘了挂导致时间同步一直不启动
+        if (GetComponent<ServerTime>() == null) gameObject.AddComponent<ServerTime>();/*挂上服务器时间脚本*/
     }
     void Start()
     {
@@ -36,13 +54,16 @@ public class NetworkManager : MonoBehaviour
     {
         try
         {
-            client = new TcpClient();//因为目前在本机测试
-            await client.ConnectAsync("127.0.0.1", 8888);//可等待的联机处理，不影响主线程正常渲染
-            /*当ConnectAsync成功后会返回一个Task给await,当await接受后就说明已经完成，然后接着往下走*/
+            client = new TcpClient();
+            client.NoDelay = true;//关掉 Nagle：小包立刻发出去，时间同步测的到达间隔才有意义
+            await client.ConnectAsync(serverIp, serverPort);//可等待的联机处理，不影响主线程正常渲染
             stream = client.GetStream();//获取网络数据流
             isConnected = true;
             Debug.Log("客户端已连接到服务器");
-            _ = ReceiveMessage();//接收循环不等待，让它自己一直跑
+
+            _ = ReceiveLoop();//先把接收循环跑起来，再通知别人连接好了，避免回包没人收
+
+            if (OnConnected != null) OnConnected();/*发现已经订阅,同步服务器时间*/
         }
         catch (System.Exception e)
         {
@@ -51,42 +72,99 @@ public class NetworkManager : MonoBehaviour
     }
     private void Update()
     {
-        //把后台线程收到的包拿到主线程消费：Unity 的 API 只能在主线程碰
-        while (SeverMessage.TryDequeue(out NetPacket packet))/*循环拿包处理*/
+        //把后台线程收到的普通业务包拿到主线程消费：Unity 的 API 只能在主线程碰
+        while (serverMessages.TryDequeue(out NetPacket packet))
         {
             Messageclasscheck(packet);
         }
-
-        if (Input.GetKeyDown(KeyCode.Space) && isConnected)//测试用：按空格发一个登录请求
-        {
-            _ = SendMessageToSever(Opcode.LoginReq, Encoding.UTF8.GetBytes("玩家按下空格"));
-        }
     }
 
-    async Task SendMessageToSever(Opcode opcode, byte[] bytebody)//异步发送，不阻塞主线程
+    /* ===== 发送 ===== */
+    /// <summary>发送一个包。返回 false 表示没发出去(未连接/异常)</summary>
+    public async Task<bool> SendAsync(Opcode opcode, byte[] bytebody)
     {
-        if (stream == null || isConnected == false) return;
+        NetworkStream s = stream;
+        if (s == null || isConnected == false) return false;
+
         try
         {
-            await PacketHelper.SendPacketAsync(stream, opcode, bytebody);
-            Debug.Log("客户端已发送: " + opcode);
+            await PacketHelper.SendPacketAsync(s, opcode, bytebody);
+            return true;
         }
         catch (System.Exception e)
         {
-            Debug.LogError("发送失败: " + e.Message);
+            Debug.LogWarning("发送失败: " + e.Message);
+            isConnected = false;
+            return false;
         }
     }
-    async Task ReceiveMessage()//接收信息处理(异步处理)
+
+    /* ===== 请求-响应配对 ===== */
+    /// <summary>
+    /// 登记"等一下会收到某个响应包"。
+    /// 必须**先登记再发包**，否则回包比登记还快时会被当成普通包丢进队列。
+    /// </summary>
+    public TaskCompletionSource<NetPacket> Expect(Opcode resOpcode)/*登记要等待的任务*/
+    {
+        TaskCompletionSource<NetPacket> tcs =
+            new TaskCompletionSource<NetPacket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        /*Task:任务,如果这个任务的答复是在主线程执行返回的,context!=null;如果是在线程池context=null;
+         * 一个await 只有一份continuation;await Task时根据Task的context
+         * 内联:两个线程,在线程池里有各自排列,假设有a处和线程b。线程a里等待一个答复,线程b里回复了;如果Task的context=null那么
+         * TaskCreationOptions.RunContinuationsAsynchronously:当任务被完成时，不内联，将continuation放在空闲线程里执行
+         ,且*/
+        pending[resOpcode] = tcs;
+        return tcs;
+    }
+
+    /// <summary>撤销登记，超时或放弃等待时调用</summary>
+    public void CancelExpect(Opcode resOpcode, TaskCompletionSource<NetPacket> tcs)/*取消登记*/
+    {
+        TaskCompletionSource<NetPacket> cur;
+        if (pending.TryGetValue(resOpcode, out cur) && cur == tcs)/*获取这个协议的登记信息，且任务是等于登记任务*/
+        {
+            pending.TryRemove(resOpcode, out _);
+        }
+    }
+
+    /// <summary>发一个请求并等它的响应，超时返回 null</summary>
+    public async Task<NetPacket> RequestAsync(Opcode reqOpcode, Opcode resOpcode, byte[] bytebody, int timeoutMs)/*客户端向服务器发精准时间同步请求
+            (发送协议，登记协议(需要等代的协议),协议主体,超时时间)                                                                                                      */
+    {
+        TaskCompletionSource<NetPacket> tcs = Expect(resOpcode);/*登记来自服务器的协议*/
+        try
+        {
+            if (await SendAsync(reqOpcode, bytebody) == false) return null;
+
+            Task done = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));/*等待任务完成*/
+            if (done != tcs.Task) return null;//超时返回null包
+            return tcs.Task.Result;
+        }
+        finally
+        {
+            CancelExpect(resOpcode, tcs);/*当执行完取消登记*/
+        }
+    }
+
+    /* ===== 接收循环：只管分发，不碰 Unity API ===== */
+    private async Task ReceiveLoop()
     {
         try
         {
             while (client != null && client.Connected)
             {
-                /*ConfigureAwait(false)：await 之后的代码继续在线程池上跑，不回主线程，
-                  所以结果必须走队列交给 Update，不能在这里直接碰 Unity 对象*/
-                NetPacket packet = await PacketHelper.ReceiveNetPacket(stream).ConfigureAwait(false);/*调用已经做好的循环接受数据函数*/
+                NetPacket packet = await PacketHelper.ReceiveNetPacket(stream).ConfigureAwait(false);
                 if (packet == null) break;//已经断开连接
-                SeverMessage.Enqueue(packet);//进队列，由 Update 检查执行
+
+                TaskCompletionSource<NetPacket> tcs;
+                if (pending.TryRemove(packet.opcode, out tcs))/*查看当前消息的协议是否是一个被人等待的状态*/
+                {
+                    tcs.TrySetResult(packet);//有人在等这个响应，直接交出去
+                }
+                else
+                {
+                    serverMessages.Enqueue(packet);//普通业务包进队列，等主线程处理
+                }
             }
         }
         catch (System.Exception e)
@@ -123,10 +201,9 @@ public class NetworkManager : MonoBehaviour
     {
         if (this == networkManager)
         {
-        stream?.Close();
-        client?.Close();
+            stream?.Close();
+            client?.Close();
         }
-       
     }
 
 }
