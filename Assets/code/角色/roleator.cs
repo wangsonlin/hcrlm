@@ -1611,6 +1611,7 @@ public class roleator : AnimController, interfacedamagehp
         // （防止因为上限改变导致当前血量显示异常）
         NewUIHPTP();
     }
+
     //效果设置
 
     //眩晕
@@ -1620,4 +1621,5 @@ public class roleator : AnimController, interfacedamagehp
     //伤害特效
     //负面buff(灼烧，中毒，持续伤害)
 
+    
 }

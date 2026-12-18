@@ -1,9 +1,10 @@
+using GameNetWork;//共享协议库(Assets/Plugins/Sharecode/GameNetWork.dll)
 using System;
 using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using GameNetWork;//共享协议库(Assets/Plugins/Sharecode/GameNetWork.dll)
 using UnityEngine;
 
 public class NetworkManager : MonoBehaviour
@@ -81,14 +82,15 @@ public class NetworkManager : MonoBehaviour
 
     /* ===== 发送 ===== */
     /// <summary>发送一个包。返回 false 表示没发出去(未连接/异常)</summary>
+    private readonly SemaphoreSlim sendLock = new SemaphoreSlim(1, 1);/*发送函数处理锁,创建一个许可,最多只能有1个许可可用*/
     public async Task<bool> SendAsync(Opcode opcode, byte[] bytebody)
     {
         NetworkStream s = stream;
         if (s == null || isConnected == false) return false;
-
+       await sendLock.WaitAsync();/*等待空闲*/
         try
         {
-            await PacketHelper.SendPacketAsync(s, opcode, bytebody);
+            await PacketHelper.SendPacketAsync(s, opcode, bytebody);/*使用打包发送函数*/
             return true;
         }
         catch (System.Exception e)
@@ -97,6 +99,10 @@ public class NetworkManager : MonoBehaviour
             isConnected = false;
             return false;
         }
+        finally
+        {
+            sendLock.Release();/*释放占用锁*/
+        }
     }
 
     /* ===== 请求-响应配对 ===== */
@@ -104,7 +110,7 @@ public class NetworkManager : MonoBehaviour
     /// 登记"等一下会收到某个响应包"。
     /// 必须**先登记再发包**，否则回包比登记还快时会被当成普通包丢进队列。
     /// </summary>
-    public TaskCompletionSource<NetPacket> Expect(Opcode resOpcode)/*登记要等待的任务*/
+    public TaskCompletionSource<NetPacket> Expect(Opcode resOpcode)/*登记要等待服务器的任务*/
     {
         TaskCompletionSource<NetPacket> tcs =
             new TaskCompletionSource<NetPacket>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,13 +134,13 @@ public class NetworkManager : MonoBehaviour
     }
 
     /// <summary>发一个请求并等它的响应，超时返回 null</summary>
-    public async Task<NetPacket> RequestAsync(Opcode reqOpcode, Opcode resOpcode, byte[] bytebody, int timeoutMs)/*客户端向服务器发精准时间同步请求
+    public async Task<NetPacket> RequestAsync(Opcode reqOpcode, Opcode resOpcode, byte[] bytebody, int timeoutMs)/*客户端向服务器发请求
             (发送协议，登记协议(需要等代的协议),协议主体,超时时间)                                                                                                      */
     {
-        TaskCompletionSource<NetPacket> tcs = Expect(resOpcode);/*登记来自服务器的协议*/
+        TaskCompletionSource<NetPacket> tcs = Expect(resOpcode);/*登记来自服务器的答复*/
         try
         {
-            if (await SendAsync(reqOpcode, bytebody) == false) return null;
+            if (await SendAsync(reqOpcode, bytebody) == false) return null;/*发送协议,数据主体*/
 
             Task done = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));/*等待任务完成*/
             if (done != tcs.Task) return null;//超时返回null包
@@ -153,7 +159,8 @@ public class NetworkManager : MonoBehaviour
         {
             while (client != null && client.Connected)
             {
-                NetPacket packet = await PacketHelper.ReceiveNetPacket(stream).ConfigureAwait(false);
+                NetPacket packet = await PacketHelper.ReceiveNetPacket(stream).ConfigureAwait(false);/*.ConfigureAwait(false)将后续的continuation放在线程池里跑
+                 放在主线程异步处理还是会有性能消耗,子线程空着也是空着,接收函数也没有调用API接口,正常使用                                                                                     */
                 if (packet == null) break;//已经断开连接
 
                 TaskCompletionSource<NetPacket> tcs;
@@ -169,7 +176,7 @@ public class NetworkManager : MonoBehaviour
         }
         catch (System.Exception e)
         {
-            Debug.LogWarning("接收循环结束: " + e.Message);
+           // Debug.LogWarning("接收循环结束: " + e.Message);
         }
         finally
         {

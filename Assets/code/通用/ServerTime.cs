@@ -11,7 +11,7 @@ using UnityEngine;
 /// </summary>
 public class ServerTime : MonoBehaviour
 {
-    public static ServerTime Instance;
+    public static ServerTime Instance;/**/
     private static readonly byte[] EmptyBody = new byte[0];
 
     [Header("简单时间访问（拿初始基准）")]
