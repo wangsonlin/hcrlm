@@ -5,6 +5,7 @@ using Unity.Mathematics;
 using Unity.VisualScripting;
     using UnityEngine;
     using UnityEngine.UI;
+using GameNetWork;/*共享协议库:Opcode / NetPacket / EnterGameCodec*/
 
 public class roleator : AnimController, interfacedamagehp
 {
@@ -220,8 +221,28 @@ public class roleator : AnimController, interfacedamagehp
         //在创建预制体后手动设置
         setworry();//角色设置报错提醒
         RefreshVisualSize();//初始化时取一次视觉宽高，之后直接读缓存
+        SendEnterGame();//本地角色建好了,通知服务器一次
     }
    
+    /* 本地角色创建完成:只有自己是当前活动角色、连上服务器、并且已经进了房间,才发一次进游戏请求。
+       单机单人、还没进房间、或者是被 Awake 判掉的重复实例,都直接跳过。 */
+    private async void SendEnterGame()
+    {
+        if (activerole != this) return;/*不是当前活动角色(被 Awake 判掉的重复实例):不发*/
+
+        NetworkManager net = NetworkManager.networkManager;
+        if (net == null || net.IsConnected == false) return;/*没连服务器:单机模式*/
+        if (net.RoomId < 0) return;/*没进房间:服务器那边没地方放角色,发了也没人回*/
+
+        NetPacket res = await net.RequestAsync(Opcode.EnterGameReq, Opcode.EnterGameRes, new byte[0], 1000);/*等服务器建好角色*/
+        if (res == null) return;/*超时或没发出去:不提示,免得离线时刷红字*/
+
+        int entityId;
+        if (EnterGameCodec.UnpackEnterGameRes(res.Body, out entityId) == false) return;/*回包格式不对*/
+        net.EntityId = entityId;/*记下自己的实体号,后面收到 SyncPos 靠它认出哪个是自己*/
+        print("服务器已创建角色,实体号:" + entityId);
+    }
+
     public void Actualstats()//获得的数值=真实数值*加成
     {
         MAX_HP = ActualMAX_HP * (MaxhpBonus + 1);

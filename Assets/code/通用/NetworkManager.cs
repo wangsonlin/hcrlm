@@ -18,6 +18,9 @@ public class NetworkManager : MonoBehaviour
     private TcpClient client;
     private NetworkStream stream;
 
+    public int RoomId=-1;/*当前所属房间号*/
+    public int EntityId=-1;/*服务器分配的实体号:进游戏成功后由 EnterGameRes 回下来,收到 SyncPos 时靠它认出自己*/
+
     /* 普通业务包：后台线程收到后入队，等 Update 在主线程消费 */
     private ConcurrentQueue<NetPacket> serverMessages = new ConcurrentQueue<NetPacket>();
 
@@ -210,6 +213,7 @@ public class NetworkManager : MonoBehaviour
         {
             stream?.Close();
             client?.Close();
+            networkManager = null;/*将自身也设置位null*/
         }
     }
 

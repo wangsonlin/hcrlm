@@ -69,8 +69,11 @@ public class Setbuttongame : MonoBehaviour
             print("物体已经激活,请不要重复点击");
             return;
         }
+
+        if(HUDmange.hud!=null)
         HUDmange.hud.manageplane.closeactiveplane();//关闭活动面板
         Panel.SetActive(!num);//打开按钮
+        if(HUDmange.hud!=null)
         HUDmange.hud.manageplane.activeplane = Panel;//重新设置活动面板
     }
     void CloseClick()
